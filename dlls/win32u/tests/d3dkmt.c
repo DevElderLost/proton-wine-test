@@ -1966,9 +1966,9 @@ static void test_D3DKMTSignalSynchronizationObject(void)
     ok_nt( STATUS_SUCCESS, status );
     check_d3dkmt_local( create2.hSyncObject, &next_local );
     status = D3DKMTWaitForSynchronizationObjectFromCpu( &wait );
-    todo_wine ok_nt( STATUS_INVALID_PARAMETER, status );
+    ok_nt( STATUS_INVALID_PARAMETER, status );
     status = D3DKMTSignalSynchronizationObjectFromCpu( &signal );
-    todo_wine ok_nt( STATUS_INVALID_PARAMETER, status );
+    ok_nt( STATUS_INVALID_PARAMETER, status );
     destroy.hSyncObject = create2.hSyncObject;
     status = D3DKMTDestroySynchronizationObject( &destroy );
     ok_nt( STATUS_SUCCESS, status );
@@ -1979,9 +1979,9 @@ static void test_D3DKMTSignalSynchronizationObject(void)
     ok_nt( STATUS_SUCCESS, status );
     check_d3dkmt_local( create2.hSyncObject, &next_local );
     status = D3DKMTWaitForSynchronizationObjectFromCpu( &wait );
-    todo_wine ok_nt( STATUS_INVALID_PARAMETER, status );
+    ok_nt( STATUS_INVALID_PARAMETER, status );
     status = D3DKMTSignalSynchronizationObjectFromCpu( &signal );
-    todo_wine ok_nt( STATUS_INVALID_PARAMETER, status );
+    ok_nt( STATUS_INVALID_PARAMETER, status );
     destroy.hSyncObject = create2.hSyncObject;
     status = D3DKMTDestroySynchronizationObject( &destroy );
     ok_nt( STATUS_SUCCESS, status );
@@ -1992,9 +1992,9 @@ static void test_D3DKMTSignalSynchronizationObject(void)
     ok_nt( STATUS_SUCCESS, status );
     check_d3dkmt_local( create2.hSyncObject, &next_local );
     status = D3DKMTWaitForSynchronizationObjectFromCpu( &wait );
-    todo_wine ok_nt( STATUS_INVALID_PARAMETER, status );
+    ok_nt( STATUS_INVALID_PARAMETER, status );
     status = D3DKMTSignalSynchronizationObjectFromCpu( &signal );
-    todo_wine ok_nt( STATUS_INVALID_PARAMETER, status );
+    ok_nt( STATUS_INVALID_PARAMETER, status );
     destroy.hSyncObject = create2.hSyncObject;
     status = D3DKMTDestroySynchronizationObject( &destroy );
     ok_nt( STATUS_SUCCESS, status );
@@ -2030,7 +2030,7 @@ static void test_D3DKMTSignalSynchronizationObject(void)
 
     signal_value = 1;
     status = D3DKMTSignalSynchronizationObjectFromCpu( &signal );
-    todo_wine ok_nt( STATUS_INVALID_PARAMETER, status );
+    ok_nt( STATUS_INVALID_PARAMETER, status );
     signal.Flags.AllowFenceRewind = 1;
     status = D3DKMTSignalSynchronizationObjectFromCpu( &signal );
     todo_wine ok_nt( STATUS_SUCCESS, status );
@@ -4225,7 +4225,7 @@ static struct opengl_device *create_opengl_device( HWND hwnd, LUID *luid )
     PFN_glGetUnsignedBytevEXT p_glGetUnsignedBytevEXT;
     PFN_glGetUnsignedBytei_vEXT p_glGetUnsignedBytei_vEXT;
 
-    const char *extensions, *ptr;
+    const char *extensions, *renderer, *ptr;
     struct opengl_device *dev;
     unsigned int nodes = 0;
     LUID device_luid = {0};
@@ -4262,9 +4262,14 @@ static struct opengl_device *create_opengl_device( HWND hwnd, LUID *luid )
     ok_x4( glGetError(), ==, 0 );
     ok_ptr( extensions, !=, NULL );
 
+    renderer = (char *)glGetString( GL_RENDERER );
+    ok_x4( glGetError(), ==, 0 );
+    ok_ptr( renderer, !=, NULL );
+
     ptr = find_opengl_extension( extensions, "GL_EXT_memory_object_win32" );
     ok_ptr( ptr, !=, NULL );
     ptr = find_opengl_extension( extensions, "GL_EXT_semaphore_win32" );
+    todo_wine_if( strstr( renderer, "llvmpipe" ))
     ok_ptr( ptr, !=, NULL );
     ptr = find_opengl_extension( extensions, "GL_EXT_win32_keyed_mutex" );
     dev->broken = !winetest_platform_is_wine && ptr == NULL; /* missing on AMD, as is support for importing D3D handles */

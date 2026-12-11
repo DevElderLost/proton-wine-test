@@ -22,7 +22,6 @@
 #include <assert.h>
 
 #include "ntstatus.h"
-#define WIN32_NO_STATUS
 #include "windef.h"
 #include "winbase.h"
 #include "winternl.h"
@@ -64,7 +63,10 @@ static NTSTATUS nsiproxy_call( unsigned int code, void *args )
 enum unix_calls
 {
     icmp_get_reply,
+<<<<<<< HEAD
+=======
     icmp_listen,
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     icmp_send_echo,
     nsi_enumerate_all_ex,
     nsi_get_all_parameters_ex,
@@ -259,7 +261,10 @@ static void CALLBACK icmp_wait_complete( void *arg, BOOLEAN timed_out )
     params.reply_len = irpsp->Parameters.DeviceIoControl.OutputBufferLength;
 
     status = nsiproxy_call( icmp_get_reply, &params );
+<<<<<<< HEAD
+=======
     TRACE( "irp %p, icmp_listen rets %08lx\n", irp, status );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     irp->IoStatus.Information = 0;
     if (irp->Cancel)
@@ -517,6 +522,13 @@ static DWORD WINAPI notification_thread_proc( void *arg )
     return 0;
 }
 
+static NTSTATUS WINAPI nsi_create( DEVICE_OBJECT *device, IRP *irp )
+{
+    irp->IoStatus.Status = STATUS_SUCCESS;
+    IoCompleteRequest( irp, IO_NO_INCREMENT );
+    return STATUS_SUCCESS;
+}
+
 NTSTATUS WINAPI DriverEntry( DRIVER_OBJECT *driver, UNICODE_STRING *path )
 {
     NTSTATUS status;
@@ -527,6 +539,7 @@ NTSTATUS WINAPI DriverEntry( DRIVER_OBJECT *driver, UNICODE_STRING *path )
     status = __wine_init_unix_call();
     if (status) return status;
 
+    driver->MajorFunction[IRP_MJ_CREATE] = nsi_create;
     driver->MajorFunction[IRP_MJ_DEVICE_CONTROL] = nsi_ioctl;
 
     add_device( driver );

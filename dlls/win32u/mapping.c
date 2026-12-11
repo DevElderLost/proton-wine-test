@@ -190,7 +190,11 @@ BOOL dp_to_lp( DC *dc, POINT *points, INT count )
         {
             double x = points->x;
             double y = points->y;
+<<<<<<< HEAD
+            *points = map_dpi_point( *points, dc->scale.num, dc->dpi * dc->scale.den );
+=======
             *points = map_dpi_point( *points, dc->dpi_to, dc->dpi_from );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
             points->x = GDI_ROUND( x * dc->xformVport2World.eM11 +
                                    y * dc->xformVport2World.eM21 +
                                    dc->xformVport2World.eDx );
@@ -259,7 +263,11 @@ BOOL WINAPI NtGdiTransformPoints( HDC hdc, const POINT *points_in, POINT *points
             points_out[i].y = GDI_ROUND( x * dc->xformWorld2Vport.eM12 +
                                          y * dc->xformWorld2Vport.eM22 +
                                          dc->xformWorld2Vport.eDy );
+<<<<<<< HEAD
+            points_out[i] = map_dpi_point( points_out[i], dc->dpi * dc->scale.den, dc->scale.num );
+=======
             points_out[i] = map_dpi_point( points_out[i], dc->dpi_from, dc->dpi_to );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         }
         ret = TRUE;
         break;
@@ -291,7 +299,11 @@ void lp_to_dp( DC *dc, POINT *points, INT count )
         points->y = GDI_ROUND( x * dc->xformWorld2Vport.eM12 +
                                y * dc->xformWorld2Vport.eM22 +
                                dc->xformWorld2Vport.eDy );
+<<<<<<< HEAD
+        *points = map_dpi_point( *points, dc->dpi * dc->scale.den, dc->scale.num );
+=======
         *points = map_dpi_point( *points, dc->dpi_from, dc->dpi_to );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         points++;
     }
 }

@@ -160,6 +160,7 @@ struct constructor;
     XDIID(DispHTMLWindow2) \
     XDIID(DispHTMLXMLHttpRequest) \
     XDIID(DispXDomainRequest) \
+    XDIID(DispXMLSerializer) \
     XDIID(DispSVGCircleElement) \
     XDIID(DispSVGSVGElement) \
     XDIID(DispSVGTSpanElement) \
@@ -176,6 +177,7 @@ struct constructor;
     XIID(IDOMUIEvent) \
     XIID(IDOMDocumentType) \
     XIID(IDOMParser) \
+    XIID(IDOMXmlSerializer) \
     XIID(IDocumentEvent) \
     XIID(IDocumentRange) \
     XIID(IDocumentSelector) \
@@ -374,6 +376,11 @@ typedef struct {
     UINT_PTR x;
 } nsCycleCollectingAutoRefCnt;
 
+static inline UINT_PTR NS_REFCOUNT_VALUE(nsCycleCollectingAutoRefCnt ref)
+{
+    return ref.x >> 2;
+}
+
 /*
    dispex is our base IDispatchEx implementation for all mshtml objects, and the vtbl allows
    customizing the behavior depending on the object. Objects have basically 3 types of props:
@@ -529,7 +536,8 @@ typedef struct {
     X(Window)                              \
     X(XDomainRequest)                      \
     X(XMLDocument)                         \
-    X(XMLHttpRequest)
+    X(XMLHttpRequest)                      \
+    X(XMLSerializer)
 
 typedef enum {
     OBJID_NONE,
@@ -623,12 +631,29 @@ struct DispatchEx {
     }                                                                                          \
     DISPEX_IDISPATCH_NOUNK_IMPL(prefix, iface_name, dispex)
 
+<<<<<<< HEAD
+typedef struct {
+    void *vtbl;
+    int ref_flags;
+    void *callbacks;
+} ExternalCycleCollectionParticipant;
+
+typedef struct {
+    nsresult (NSAPI *traverse)(void*,void*,nsCycleCollectionTraversalCallback*);
+    nsresult (NSAPI *unlink)(void*);
+    void (NSAPI *delete_cycle_collectable)(void*);
+} CCObjCallback;
+
+=======
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 extern nsrefcnt (__cdecl *ccref_incr)(nsCycleCollectingAutoRefCnt*,nsISupports*);
 extern nsrefcnt (__cdecl *ccref_decr)(nsCycleCollectingAutoRefCnt*,nsISupports*,ExternalCycleCollectionParticipant*);
 extern void (__cdecl *ccref_init)(nsCycleCollectingAutoRefCnt*,nsrefcnt);
 extern void (__cdecl *ccp_init)(ExternalCycleCollectionParticipant*,const CCObjCallback*);
 extern void (__cdecl *describe_cc_node)(nsCycleCollectingAutoRefCnt*,const char*,nsCycleCollectionTraversalCallback*);
 extern void (__cdecl *note_cc_edge)(nsISupports*,const char*,nsCycleCollectionTraversalCallback*);
+HRESULT WINAPI cc_participant_Traverse(IWineCCParticipant*,void*,void*,void*,const struct cc_traverse_ops*);
+extern IWineCCParticipant cc_participant;
 
 void init_dispatch(DispatchEx*,dispex_static_data_t*,HTMLInnerWindow*,compat_mode_t);
 void init_dispatch_from_desc(DispatchEx*,dispex_data_t*,HTMLInnerWindow*,DispatchEx*);
@@ -903,7 +928,7 @@ struct HTMLDocumentObj {
     ISupportErrorInfo ISupportErrorInfo_iface;
     IProvideMultipleClassInfo IProvideMultipleClassInfo_iface;
     IMarkupServices IMarkupServices_iface;
-    IMarkupContainer IMarkupContainer_iface;
+    IMarkupContainer2 IMarkupContainer2_iface;
     IDisplayServices IDisplayServices_iface;
     IDocumentRange IDocumentRange_iface;
     IOleDocumentView IOleDocumentView_iface;
@@ -1116,7 +1141,7 @@ struct HTMLDocumentNode {
     ISupportErrorInfo            ISupportErrorInfo_iface;
     IProvideMultipleClassInfo    IProvideMultipleClassInfo_iface;
     IMarkupServices              IMarkupServices_iface;
-    IMarkupContainer             IMarkupContainer_iface;
+    IMarkupContainer2            IMarkupContainer2_iface;
     IDisplayServices             IDisplayServices_iface;
     IDocumentRange               IDocumentRange_iface;
     IPersistMoniker              IPersistMoniker_iface;

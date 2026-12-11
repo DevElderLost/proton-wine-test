@@ -178,5 +178,8 @@ static inline int ascii_strcasecmp( const char *s1, const char *s2 )
 }
 
 NTSTATUS icmp_get_reply( void *args );
+<<<<<<< HEAD
+=======
 NTSTATUS icmp_listen( void *args );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 NTSTATUS icmp_send_echo( void *args );

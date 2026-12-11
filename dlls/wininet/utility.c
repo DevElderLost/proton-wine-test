@@ -39,12 +39,21 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(wininet);
 
+<<<<<<< HEAD
+server_addr_t *GetAddress(const WCHAR *name, INTERNET_PORT port)
+{
+    server_addr_t *server_addr, *p;
+    struct sockaddr_storage *addr;
+    ADDRINFOW *res, *ai, hints;
+    unsigned int len, count;
+=======
 BOOL GetAddress(const WCHAR *name, INTERNET_PORT port, server_addr_t **server_addr)
 {
     struct sockaddr_storage *addr;
     ADDRINFOW *res, *ai, hints;
     unsigned int len, count;
     server_addr_t *p;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     int ret;
 
     TRACE("%s\n", debugstr_w(name));
@@ -56,12 +65,16 @@ BOOL GetAddress(const WCHAR *name, INTERNET_PORT port, server_addr_t **server_ad
     if (ret != 0)
     {
         TRACE("failed to get address of %s\n", debugstr_w(name));
-        return FALSE;
+        return NULL;
     }
     count = 0;
     for (ai = res; ai; ai = ai->ai_next)
         ++count;
+<<<<<<< HEAD
+    p = server_addr = calloc(count, sizeof(*server_addr));
+=======
     p = *server_addr = calloc(count, sizeof(**server_addr));
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     ai = res;
     while (ai)
     {
@@ -91,7 +104,97 @@ BOOL GetAddress(const WCHAR *name, INTERNET_PORT port, server_addr_t **server_ad
     }
 
     FreeAddrInfoW(res);
-    return TRUE;
+    return server_addr;
+}
+
+static int try_create_connect_socket(server_addr_t *addr, int af, DWORD timeout, object_header_t *hdr,
+                                     DWORD_PTR callback_context)
+{
+    TIMEVAL timeout_timeval = {0, timeout * 1000};
+    ULONG blocking;
+    socklen_t len;
+    FD_SET set;
+    DWORD err;
+    int res;
+    int s;
+
+    if (hdr)
+        INTERNET_SendCallback(hdr, callback_context, INTERNET_STATUS_CONNECTING_TO_SERVER,
+                              addr->addr_str, strlen(addr->addr_str) + 1);
+
+    if (af != AF_UNSPEC && addr->addr.ss_family != af)
+        return -1;
+
+    if ((s = socket(addr->addr.ss_family, SOCK_STREAM, 0)) == -1)
+        return -1;
+
+    blocking = 0;
+    ioctlsocket(s, FIONBIO, &blocking);
+
+    if (!connect(s, (struct sockaddr *)&addr->addr, addr->addr_len))
+        goto done;
+
+    err = WSAGetLastError();
+    if (err != WSAEINPROGRESS && err != WSAEWOULDBLOCK)
+    {
+        closesocket(s);
+        return -1;
+    }
+
+    FD_ZERO(&set);
+    FD_SET(s, &set);
+    res = select(s + 1, NULL, &set, NULL, timeout == INFINITE ? NULL : &timeout_timeval);
+    len = sizeof(res);
+    if(!res || res == SOCKET_ERROR || getsockopt(s, SOL_SOCKET, SO_ERROR, (void *)&res, &len) || res)
+    {
+        closesocket(s);
+        return -1;
+    }
+
+done:
+    blocking = 1;
+    ioctlsocket(s, FIONBIO, &blocking);
+    if (hdr)
+        INTERNET_SendCallback(hdr, callback_context, INTERNET_STATUS_CONNECTED_TO_SERVER,
+                              addr->addr_str, strlen(addr->addr_str) + 1);
+    return s;
+}
+
+int create_connect_socket(server_addr_t *addr, int af, DWORD timeout, object_header_t *hdr, DWORD_PTR callback_context)
+{
+    LARGE_INTEGER qpf, qpc, end;
+    server_addr_t *a, tmp;
+    int s;
+
+    if (timeout != INFINITE)
+    {
+        QueryPerformanceFrequency(&qpf);
+        QueryPerformanceCounter(&end);
+        end.QuadPart += qpf.QuadPart / 1000 * timeout;
+    }
+    a = addr;
+    while (a)
+    {
+        if ((s = try_create_connect_socket(a, af, timeout, hdr, callback_context)) != -1)
+        {
+            /* try this address first next time. */
+            tmp = *addr;
+            *addr = *a;
+            *a = tmp;
+            a->next = addr->next;
+            addr->next = tmp.next;
+            return s;
+        }
+        if (timeout != INFINITE)
+        {
+            QueryPerformanceCounter(&qpc);
+            if (qpc.QuadPart >= end.QuadPart)
+                return -1;
+            timeout = (end.QuadPart - qpc.QuadPart) * 1000 / qpf.QuadPart;
+        }
+        a = a->next;
+    }
+    return -1;
 }
 
 static int try_create_connect_socket(server_addr_t *addr, int af, DWORD timeout, object_header_t *hdr,

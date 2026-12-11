@@ -4,10 +4,13 @@ IMPORTS   = $(FAUDIO_PE_LIBS) advapi32 ole32 user32 uuid
 EXTRAINCL = $(FAUDIO_PE_CFLAGS)
 PARENTSRC = ../xaudio2_7
 
+<<<<<<< HEAD
+VER_PRODUCTVERSION = 10,0,19041,1
+=======
 EXTRADLLFLAGS = -Wb,--prefer-native
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
 SOURCES = \
-	version.rc \
 	x3daudio.c \
 	xapo.c \
 	xapofx.c \

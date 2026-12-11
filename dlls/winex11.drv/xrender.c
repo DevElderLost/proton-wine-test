@@ -1019,8 +1019,12 @@ static void xrenderdrv_SetDeviceClipping( PHYSDEV dev, HRGN rgn, HRGN monitor_rg
 {
     struct xrender_physdev *physdev = get_xrender_dev( dev );
 
+<<<<<<< HEAD
+    physdev->region = monitor_rgn;
+=======
     if (physdev->region) NtGdiDeleteObjectApp( physdev->region );
     physdev->region = clone_gdi_region( monitor_rgn );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     physdev->update_clip = TRUE;
 
     dev = GET_NEXT_PHYSDEV( dev, pSetDeviceClipping );

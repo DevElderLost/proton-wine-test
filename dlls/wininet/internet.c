@@ -1055,6 +1055,8 @@ static DWORD APPINFO_QueryOption(object_header_t *hdr, DWORD option, void *buffe
 
         TRACE("INTERNET_OPTION_USER_AGENT\n");
 
+        if(!size) return ERROR_INVALID_PARAMETER;
+
         bufsize = *size;
 
         if (unicode) {
@@ -2317,9 +2319,9 @@ BOOL WINAPI InternetCrackUrlW(const WCHAR *lpszUrl, DWORD dwUrlLength, DWORD dwF
                 }
             }
             /* if ends in \. or \.. append a backslash */
-            if (tmppath[len - 1] == '.' &&
+            if (len >= 2 && tmppath[len - 1] == '.' &&
                     (tmppath[len - 2] == '\\' ||
-                     (tmppath[len - 2] == '.' && tmppath[len - 3] == '\\')))
+                     (len >= 3 && tmppath[len - 2] == '.' && tmppath[len - 3] == '\\')))
             {
                 if (len < MAX_PATH - 1)
                 {
@@ -4179,15 +4181,18 @@ BOOL WINAPI InternetCheckConnectionW( LPCWSTR lpszUrl, DWORD dwFlags, DWORD dwRe
       struct server_addr *addr;
       WCHAR *host_z;
       int fd;
-      BOOL b;
 
       host_z = strndupW(host, host_len);
       if (!host_z)
           return FALSE;
 
+<<<<<<< HEAD
+      addr = GetAddress(host_z, port);
+=======
       b = GetAddress(host_z, port, &addr);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
       free(host_z);
-      if(!b)
+      if(!addr)
           goto End;
       init_winsock();
       fd = create_connect_socket(addr, AF_UNSPEC, INFINITE, NULL, 0);
@@ -4684,10 +4689,10 @@ void req_file_release(req_file_t *req_file)
     if(InterlockedDecrement(&req_file->ref))
         return;
 
-    if(!req_file->is_committed)
-        DeleteFileW(req_file->file_name);
     if(req_file->file_handle && req_file->file_handle != INVALID_HANDLE_VALUE)
         CloseHandle(req_file->file_handle);
+    if(!req_file->is_committed)
+        DeleteFileW(req_file->file_name);
     free(req_file->file_name);
     free(req_file->url);
     free(req_file);

@@ -1,6 +1,12 @@
 MODULE    = wineboot.exe
+<<<<<<< HEAD
+IMPORTS   = uuid rpcrt4 advapi32 ws2_32 kernelbase
+DELAYIMPORTS = shell32 shlwapi version user32 gdi32 setupapi newdev wininet
+ENABLE_ARCHS = $(HOST_ARCH)
+=======
 IMPORTS   = uuid advapi32 ws2_32 kernelbase
 DELAYIMPORTS = shell32 shlwapi version user32 gdi32 setupapi newdev wininet crypt32
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
 EXTRADLLFLAGS = -mconsole
 

@@ -18,8 +18,11 @@
 
 #include "d3dx_helpers.h"
 
+<<<<<<< HEAD
+=======
 #define D3DERR_INVALIDCALL  0x8876086c
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 HRESULT load_file(const WCHAR *path, void **data, DWORD *size);
 
 HRESULT get_image_info(const void *data, SIZE_T size, D3DX11_IMAGE_INFO *img_info);

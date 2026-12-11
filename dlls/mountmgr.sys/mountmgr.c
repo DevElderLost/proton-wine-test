@@ -564,6 +564,13 @@ static DWORD WINAPI run_loop_thread( void *arg )
     return MOUNTMGR_CALL( run_loop, &params );
 }
 
+<<<<<<< HEAD
+static NTSTATUS WINAPI mountmgr_create( DEVICE_OBJECT *device, IRP *irp )
+{
+    irp->IoStatus.Status = STATUS_SUCCESS;
+    IoCompleteRequest( irp, IO_NO_INCREMENT );
+    return STATUS_SUCCESS;
+=======
 static DWORD WINAPI registry_flush_thread( void *arg )
 {
     UNICODE_STRING name = RTL_CONSTANT_STRING( L"\\Registry" );
@@ -584,6 +591,7 @@ static DWORD WINAPI registry_flush_thread( void *arg )
     }
 
     return 0;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 /* main entry point for the mount point manager driver */
@@ -607,6 +615,7 @@ NTSTATUS WINAPI DriverEntry( DRIVER_OBJECT *driver, UNICODE_STRING *path )
     status = __wine_init_unix_call();
     if (status) return status;
 
+    driver->MajorFunction[IRP_MJ_CREATE] = mountmgr_create;
     driver->MajorFunction[IRP_MJ_DEVICE_CONTROL] = mountmgr_ioctl;
 
     if (!(status = IoCreateDevice( driver, 0, &device_mount_point_manager, 0, 0, FALSE, &device )))
@@ -624,7 +633,7 @@ NTSTATUS WINAPI DriverEntry( DRIVER_OBJECT *driver, UNICODE_STRING *path )
                           KEY_ALL_ACCESS, NULL, &devicemap_key, NULL ))
         RegCloseKey( devicemap_key );
 
-    status = IoCreateDriver( &driver_harddisk, harddisk_driver_entry );
+    status = IoCreateDriver( &driver_harddisk, disk_driver_entry );
 
     thread = CreateThread( NULL, 0, device_op_thread, NULL, 0, NULL );
     CloseHandle( CreateThread( NULL, 0, run_loop_thread, thread, 0, NULL ));

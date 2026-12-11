@@ -20,7 +20,10 @@
 #include "d3dx11.h"
 #include "d3dcompiler.h"
 #include "dxhelpers.h"
+<<<<<<< HEAD
+=======
 #include "winternl.h"
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
 #include "wine/debug.h"
 #include "wine/list.h"
@@ -468,6 +471,9 @@ HRESULT WINAPI D3DX11CreateAsyncFileLoaderA(const char *filename, ID3DX11DataLoa
 
     len = MultiByteToWideChar(CP_ACP, 0, filename, -1, NULL, 0);
     filename_w = malloc(len * sizeof(*filename_w));
+    if (!filename_w)
+        return E_OUTOFMEMORY;
+
     MultiByteToWideChar(CP_ACP, 0, filename, -1, filename_w, len);
 
     hr = D3DX11CreateAsyncFileLoaderW(filename_w, loader);

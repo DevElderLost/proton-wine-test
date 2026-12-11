@@ -41,12 +41,13 @@ extern BOOL process_wine_setcursor( HWND hwnd, HWND window, HCURSOR handle );
 extern HICON alloc_cursoricon_handle( BOOL is_icon );
 extern ULONG_PTR get_icon_param( HICON handle );
 extern ULONG_PTR set_icon_param( HICON handle, const struct free_icon_params *params );
+extern HICON create_small_icon( HICON handle );
 
 /* dce.c */
 extern struct window_surface dummy_surface;
-extern void create_window_surface( HWND hwnd, BOOL create_layered, const RECT *surface_rect, UINT monitor_dpi,
+extern void create_window_surface( HWND hwnd, BOOL create_layered, const RECT *surface_rect, struct ratio scale,
                                    struct window_surface **window_surface );
-extern struct window_surface *get_driver_window_surface( struct window_surface *surface, UINT monitor_dpi );
+extern struct window_surface *get_driver_window_surface( struct window_surface *surface, struct ratio scale );
 extern void erase_now( HWND hwnd, UINT rdw_flags );
 extern void flush_window_surfaces( BOOL idle );
 extern void move_window_bits( HWND hwnd, const struct window_rects *rects, const RECT *valid_rects );
@@ -54,7 +55,12 @@ extern void move_window_bits_surface( HWND hwnd, const RECT *window_rect, struct
                                       const RECT *old_visible_rect, const RECT *valid_rects );
 extern void register_window_surface( struct window_surface *old,
                                      struct window_surface *new );
-extern void *window_surface_get_color( struct window_surface *surface, BITMAPINFO *info );
+
+extern void window_surface_lock( struct window_surface *surface );
+extern void window_surface_unlock( struct window_surface *surface );
+extern void window_surface_flush( struct window_surface *surface );
+extern void window_surface_set_clip( struct window_surface *surface, HRGN clip_region );
+extern void window_surface_set_layered( struct window_surface *surface, COLORREF color_key, UINT alpha_bits, UINT alpha_mask );
 
 extern int force_present_to_surface( const RECT *win_rect );
 
@@ -91,6 +97,7 @@ extern void unregister_imm_window( HWND hwnd );
 extern BOOL enable_mouse_in_pointer;
 extern BOOL grab_pointer;
 extern BOOL grab_fullscreen;
+extern BOOL is_mouse_in_pointer_enabled( HWND hwnd );
 extern HWND get_active_window(void);
 extern HWND get_capture(void);
 extern HWND get_focus(void);
@@ -106,10 +113,18 @@ extern void update_mouse_tracking_info( HWND hwnd );
 extern void update_current_mouse_window( HWND hwnd, INT hittest, POINT pos );
 extern BOOL process_wine_clipcursor( HWND hwnd, UINT flags, BOOL reset );
 extern BOOL clip_fullscreen_window( HWND hwnd, BOOL reset );
+<<<<<<< HEAD
+extern USHORT map_scan_to_kbd_vkey( USHORT scan, HKL layout, UINT *mapped );
+extern void destroy_thread_pointers(void);
+extern BOOL process_pointer_message( MSG *msg, UINT hw_id, const struct hardware_msg_data *msg_data );
+extern void update_pointer_from_msg( POINTER_INPUT_TYPE type, const MSG *msg );
+extern NTSTATUS send_hardware_input( HWND hwnd, UINT flags, const INPUT *input, LPARAM lparam );
+=======
 extern USHORT map_scan_to_kbd_vkey( USHORT scan, HKL layout );
 void update_mouse_state_from_pointer( HWND hwnd, UINT msg, unsigned int pointer_id );
 extern BOOL register_touch_window( HWND hwnd, UINT flags );
 extern BOOL unregister_touch_window( HWND hwnd );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
 /* menu.c */
 extern UINT draw_nc_menu_bar( HDC hdc, RECT *rect, HWND hwnd );
@@ -128,7 +143,7 @@ extern void track_keyboard_menu_bar( HWND hwnd, UINT wparam, WCHAR ch );
 extern void track_mouse_menu_bar( HWND hwnd, INT ht, int x, int y );
 
 /* message.c */
-extern NTSTATUS send_hardware_message( HWND hwnd, UINT flags, const INPUT *input, LPARAM lparam );
+extern NTSTATUS server_send_hardware_message( HWND hwnd, UINT flags, const INPUT *input, LPARAM lparam );
 extern LRESULT send_internal_message_timeout( DWORD dest_pid, DWORD dest_tid, UINT msg, WPARAM wparam,
                                               LPARAM lparam, UINT flags, UINT timeout,
                                               PDWORD_PTR res_ptr );
@@ -156,7 +171,10 @@ extern void set_standard_scroll_painted( HWND hwnd, int bar, BOOL painted );
 extern void track_scroll_bar( HWND hwnd, int scrollbar, POINT pt );
 
 /* sysparams.c */
+extern UINT system_dpi;
+extern BOOL emulate_modeset;
 extern BOOL decorated_mode;
+extern BOOL use_egl;
 extern UINT64 thunk_lock_callback;
 extern HBRUSH get_55aa_brush(void);
 extern DWORD get_dialog_base_units(void);
@@ -164,8 +182,13 @@ extern LONG get_char_dimensions( HDC hdc, TEXTMETRICW *metric, int *height );
 extern HBITMAP get_display_bitmap(void);
 extern INT get_display_depth( UNICODE_STRING *name );
 extern RECT get_display_rect( const WCHAR *display );
+<<<<<<< HEAD
+extern UINT get_win_monitor_dpi( HWND hwnd );
+extern struct ratio get_win_monitor_scale( HWND hwnd );
+=======
 extern UINT get_win_monitor_dpi( HWND hwnd, UINT *raw_dpi );
 extern UINT round_fractional_dpi( UINT dpi );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 extern RECT get_primary_monitor_rect( UINT dpi );
 extern DWORD get_process_layout(void);
 extern COLORREF get_sys_color( int index );
@@ -179,6 +202,7 @@ extern UINT get_thread_dpi_awareness_context(void);
 extern RECT get_virtual_screen_rect( UINT dpi, MONITOR_DPI_TYPE type );
 extern const char *gpu_device_name( UINT16 vendor, UINT16 device, const char *name );
 extern BOOL is_exiting_thread( DWORD tid );
+extern UINT map_user_dpi( UINT value, UINT dpi_from );
 extern POINT map_dpi_point( POINT pt, UINT dpi_from, UINT dpi_to );
 extern RECT map_dpi_rect( RECT rect, UINT dpi_from, UINT dpi_to );
 extern HRGN map_dpi_region( HRGN region, UINT dpi_from, UINT dpi_to );
@@ -192,7 +216,7 @@ extern RECT rect_thread_to_win_dpi( HWND hwnd, RECT rect );
 extern HMONITOR monitor_from_window( HWND hwnd, UINT flags, UINT dpi );
 extern MONITORINFO monitor_info_from_rect( RECT rect, UINT dpi );
 extern MONITORINFO monitor_info_from_window( HWND hwnd, UINT flags );
-extern UINT monitor_dpi_from_rect( RECT rect, UINT dpi, UINT *raw_dpi );
+extern UINT monitor_dpi_from_rect( RECT rect, UINT dpi, struct ratio *scale );
 extern BOOL update_display_cache( BOOL force );
 extern void reset_monitor_update_serial(void);
 extern void user_lock(void);
@@ -200,11 +224,18 @@ extern void user_unlock(void);
 extern void user_check_not_lock(void);
 extern BOOL get_gpu_uuid_from_luid( const LUID *luid, GUID *uuid );
 extern BOOL get_gpu_info_from_uuid( const GUID *uuid, LUID *luid, UINT32 *node_mask, char *name );
+<<<<<<< HEAD
+extern BOOL use_default_gamma_ramp(void);
+extern BOOL get_float_gamma_ramp( float *ramp, LONG *serial );
+extern BOOL get_global_gamma_ramp( void *data );
+extern BOOL set_global_gamma_ramp( void *data );
+=======
 extern BOOL get_float_gamma_ramp( float *ramp, LONG *serial );
 extern BOOL get_global_gamma_ramp( void *data );
 extern BOOL set_global_gamma_ramp( void *data );
 
 extern void fixup_device_id( const struct pci_id **pci_id );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
 /* d3dkmtc. */
 
@@ -219,12 +250,46 @@ struct gpu_info
 
 extern BOOL get_vulkan_gpus( struct list *gpus );
 
+extern struct fd_desc d3dkmt_object_get_fd_desc( D3DKMT_HANDLE local );
 extern int d3dkmt_object_get_fd( D3DKMT_HANDLE local );
 extern NTSTATUS d3dkmt_destroy_mutex( D3DKMT_HANDLE local );
 
 extern HANDLE open_shared_resource_from_name( const WCHAR *name );
 extern HANDLE open_shared_semaphore_from_name( const WCHAR *name );
 
+<<<<<<< HEAD
+extern D3DKMT_HANDLE d3dkmt_create_resource( int fd, struct fd_desc fd_desc, D3DKMT_HANDLE *global );
+extern D3DKMT_HANDLE d3dkmt_open_resource( D3DKMT_HANDLE global, HANDLE shared, struct fd_desc *fd_desc,
+                                           D3DKMT_HANDLE *mutex_local, D3DKMT_HANDLE *sync_local );
+extern NTSTATUS d3dkmt_destroy_resource( D3DKMT_HANDLE local );
+
+extern D3DKMT_HANDLE d3dkmt_create_sync( int fd, struct fd_desc fd_desc, D3DKMT_HANDLE *global );
+extern D3DKMT_HANDLE d3dkmt_open_sync( D3DKMT_HANDLE global, HANDLE shared, struct fd_desc *fd_desc );
+extern NTSTATUS d3dkmt_destroy_sync( D3DKMT_HANDLE local );
+
+extern NTSTATUS d3dkmt_swapchain_create( HWND toplevel, HWND hwnd, SIZE size, D3DKMT_HANDLE resources[3],
+                                         D3DKMT_HANDLE *local, D3DKMT_HANDLE *global );
+extern NTSTATUS d3dkmt_swapchain_destroy( D3DKMT_HANDLE local );
+extern D3DKMT_HANDLE d3dkmt_swapchain_get_image( D3DKMT_HANDLE local, UINT index, SIZE *size );
+
+extern NTSTATUS d3dkmt_swapchain_create_remote( HWND hwnd, SIZE *size, D3DKMT_HANDLE *local );
+extern NTSTATUS d3dkmt_swapchain_destroy_remote( D3DKMT_HANDLE local );
+extern NTSTATUS d3dkmt_swapchain_acquire_image( D3DKMT_HANDLE local, UINT *index );
+extern NTSTATUS d3dkmt_swapchain_queue_present( D3DKMT_HANDLE local, UINT index );
+
+extern NTSTATUS d3dkmt_swapchain_release_image( D3DKMT_HANDLE local, UINT index );
+
+/* opengl.c */
+
+extern BOOL get_opengl_gpus( struct list *gpus );
+extern void cleanup_opengl_thread(void);
+
+extern D3DKMT_HANDLE create_opengl_swapchain( HWND toplevel, HWND hwnd );
+extern BOOL present_opengl_swapchain( HWND toplevel, D3DKMT_HANDLE global, UINT index );
+extern BOOL destroy_opengl_swapchain( HWND toplevel, D3DKMT_HANDLE global );
+extern BOOL invalidate_opengl_swapchains( HWND toplevel, HWND hwnd );
+extern void free_opengl_swapchains( struct list *swapchains );
+=======
 extern D3DKMT_HANDLE d3dkmt_create_resource( int fd, D3DKMT_HANDLE *global );
 extern D3DKMT_HANDLE d3dkmt_open_resource( D3DKMT_HANDLE global, HANDLE shared, D3DKMT_HANDLE *mutex_local, D3DKMT_HANDLE *sync_local );
 extern NTSTATUS d3dkmt_destroy_resource( D3DKMT_HANDLE local );
@@ -236,6 +301,7 @@ extern NTSTATUS d3dkmt_destroy_sync( D3DKMT_HANDLE local );
 /* opengl.c */
 
 extern BOOL get_opengl_gpus( struct list *gpus );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
 /* winstation.c */
 
@@ -299,17 +365,17 @@ extern BOOL is_zoomed( HWND hwnd );
 extern BOOL set_window_pixel_format( HWND hwnd, int format, BOOL internal );
 extern int get_window_pixel_format( HWND hwnd );
 extern DWORD get_window_long( HWND hwnd, INT offset );
+extern UINT get_window_fnid( HWND hwnd );
 extern ULONG_PTR get_window_long_ptr( HWND hwnd, INT offset, BOOL ansi );
+extern BOOL get_window_placement( HWND hwnd, WINDOWPLACEMENT *placement );
 extern BOOL get_window_rect( HWND hwnd, RECT *rect, UINT dpi );
 extern BOOL get_window_placement( HWND hwnd, WINDOWPLACEMENT *placement );
 enum coords_relative;
 extern BOOL get_window_rect_rel( HWND hwnd, enum coords_relative rel, RECT *rect, UINT dpi );
 extern BOOL get_client_rect_rel( HWND hwnd, enum coords_relative rel, RECT *rect, UINT dpi );
-extern BOOL get_window_rects( HWND hwnd, enum coords_relative relative,
-                              struct window_rects *rects, UINT dpi );
+extern BOOL get_window_rects( HWND hwnd, enum coords_relative relative, struct window_rects *rects, UINT dpi );
 extern HWND *list_window_children( HWND hwnd );
-extern int map_window_points( HWND hwnd_from, HWND hwnd_to, POINT *points, UINT count,
-                              UINT dpi );
+extern int map_window_points( HWND hwnd_from, HWND hwnd_to, POINT *points, UINT count, UINT dpi );
 extern void map_window_region( HWND from, HWND to, HRGN hrgn );
 extern BOOL screen_to_client( HWND hwnd, POINT *pt );
 extern LONG_PTR set_window_long( HWND hwnd, INT offset, UINT size, LONG_PTR newval,
@@ -322,8 +388,18 @@ extern HWND window_from_point( HWND hwnd, POINT pt, INT *hittest, BOOL send_nchi
 extern HWND get_shell_window(void);
 extern HWND get_progman_window(void);
 extern HWND get_taskman_window(void);
+<<<<<<< HEAD
+extern HWND get_client_surface_window( struct client_surface *surface );
+extern void client_surface_update( struct client_surface *surface );
+extern BOOL client_surface_set_color_space( struct client_surface *surface, VkColorSpaceKHR color_space );
+extern BOOL client_surface_get_size( struct client_surface *surface, SIZE *virtual_size, SIZE *monitor_size );
+extern void use_window_client_surface( struct client_surface *surface, BOOL use );
+extern struct client_surface *get_unused_client_surface( HWND hwnd, int format, BOOL raw );
+extern SIZE get_client_swapchain_size( HWND toplevel, HWND hwnd );
+=======
 extern BOOL is_client_surface_window( struct client_surface *surface, HWND hwnd );
 extern void add_window_client_surface( HWND hwnd, struct client_surface *surface );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 extern HICON get_window_icon_info( HWND hwnd, UINT type, HICON icon, ICONINFO *ret );
 extern void init_startup_info(void);
 
@@ -361,7 +437,6 @@ extern HKEY hkcu_key;
 
 /* driver.c */
 extern const struct user_driver_funcs *user_driver;
-extern struct client_surface *nulldrv_client_surface_create( HWND hwnd );
 
 extern ULONG_PTR zero_bits;
 
@@ -426,9 +501,17 @@ static inline UINT unicodez_to_ascii( char *dst, const WCHAR *src )
     return p - dst;
 }
 
+<<<<<<< HEAD
+static inline void unicode_to_ascii( char *dst, const WCHAR *src, size_t len )
+{
+    while (len--) *dst++ = *src++;
+}
+
+=======
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 static inline BOOL is_win9x(void)
 {
-    return NtCurrentTeb()->Peb->OSPlatformId == VER_PLATFORM_WIN32s;
+    return RtlGetCurrentPeb()->OSPlatformId == VER_PLATFORM_WIN32s;
 }
 
 static inline const char *debugstr_us( const UNICODE_STRING *us )
@@ -455,6 +538,19 @@ static inline BOOL intersect_rect( RECT *dst, const RECT *src1, const RECT *src2
     return !IsRectEmpty( dst );
 }
 
+<<<<<<< HEAD
+static inline UINT round_dpi( struct ratio dpi )
+{
+    if (!dpi.den) return 0;
+    return (dpi.num + dpi.den / 2) / dpi.den;
+}
+
+static inline const char *debugstr_ratio( struct ratio q )
+{
+    return wine_dbg_sprintf( "%d:%d", q.num, q.den );
+}
+=======
 int disable_gamescope_max_size_hack(void);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
 #endif /* __WINE_WIN32U_PRIVATE */

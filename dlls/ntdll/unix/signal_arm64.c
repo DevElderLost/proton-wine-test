@@ -50,9 +50,11 @@
 #ifdef HAVE_SYS_UCONTEXT_H
 # include <sys/ucontext.h>
 #endif
+#ifdef __APPLE__
+# include <os/arch/arm64.h>
+#endif
 
 #include "ntstatus.h"
-#define WIN32_NO_STATUS
 #include "windef.h"
 #include "winnt.h"
 #include "winternl.h"
@@ -70,11 +72,19 @@ struct arm64_thread_data
     BOOL suspend_pending;
 };
 
+<<<<<<< HEAD
+C_ASSERT( sizeof(struct arm64_thread_data) <= sizeof(((struct teb_data *)0)->cpu_data) );
+
+static inline struct arm64_thread_data *arm64_thread_data( struct thread_data *data )
+{
+    return (struct arm64_thread_data *)get_teb_data(data)->cpu_data;
+=======
 C_ASSERT( sizeof(struct arm64_thread_data) <= sizeof(((struct ntdll_thread_data *)0)->cpu_data) );
 
 static inline struct arm64_thread_data *arm64_thread_data(void)
 {
     return (struct arm64_thread_data *)ntdll_get_thread_data()->cpu_data;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 /***********************************************************************
@@ -126,9 +136,16 @@ static struct sve_context *get_sve_context( const ucontext_t *sigcontext )
 
 static DWORD64 get_fault_esr( ucontext_t *sigcontext )
 {
+#ifdef ESR_MAGIC
     struct esr_context *esr = (struct esr_context *)get_extended_sigcontext( sigcontext, ESR_MAGIC );
     if (esr) return esr->esr;
+#endif
     return 0;
+}
+
+static DWORD64 make_esr( ULONG ec, ULONG info )
+{
+    return ((DWORD64)ec << 26) | (info & 0xffff);
 }
 
 #elif defined(__APPLE__)
@@ -158,12 +175,10 @@ struct exc_stack_layout
     CONTEXT_EX           context_ex;     /* 390 */
     EXCEPTION_RECORD     rec;            /* 3b0 */
     ULONG64              align;          /* 448 */
-    ULONG64              sp;             /* 450 */
-    ULONG64              pc;             /* 458 */
-    ULONG64              redzone[2];     /* 460 */
+    ULONG64              redzone[2];     /* 450 */
 };
 C_ASSERT( offsetof(struct exc_stack_layout, rec) == 0x3b0 );
-C_ASSERT( sizeof(struct exc_stack_layout) == 0x470 );
+C_ASSERT( sizeof(struct exc_stack_layout) == 0x460 );
 
 /* stack layout when calling KiUserApcDispatcher */
 struct apc_stack_layout
@@ -215,6 +230,20 @@ struct syscall_frame
 
 C_ASSERT( sizeof( struct syscall_frame ) == 0x330 );
 
+
+#define ESR_ELx_EC(esr)                 (((DWORD64)(esr) >> 26) & 0x3f)
+#define ESR_ELx_EC_IABT_LOW             0x20
+#define ESR_ELx_EC_IABT_CUR             0x21
+#define ESR_ELx_EC_PC_ALIGN             0x22
+#define ESR_ELx_EC_DABT_LOW             0x24
+#define ESR_ELx_EC_DABT_CUR             0x25
+#define ESR_ELx_EC_SOFTSTP_LOW          0x32
+#define ESR_ELx_EC_SOFTSTP_CUR          0x33
+#define ESR_ELx_EC_BRK64                0x3c
+#define ESR_ELx_ISS_DABT_WNR(esr)       (((esr) >> 6) & 0x01)
+#define ESR_ELx_ISS_BRK_COMMENT(esr)    ((esr) & 0xffff)
+#define ESR_ELx_ISS_DFSC(esr)           ((esr) & 0x3f)
+#define ESR_ELx_ISS_DFSC_ALIGN_FAULT    0x21
 
 /***********************************************************************
  *           context_init_empty_xstate
@@ -302,6 +331,44 @@ static void restore_fpu( const CONTEXT *context, ucontext_t *sigcontext )
 #endif
 }
 
+/***********************************************************************
+ *           init_handler
+ */
+static inline struct thread_data *init_handler( ucontext_t *sigcontext )
+{
+#ifdef __APPLE__
+    /* If enabled, disable the custom x18 ABI and set the low bit of uc_link for later reference. */
+    if (os_custom_x18_abi_enabled())
+    {
+        os_set_custom_x18_abi_enabled( false );
+        sigcontext->uc_link = (void *)((uintptr_t)sigcontext->uc_link | 0x1);
+    }
+#endif
+    return get_thread_data();
+}
+
+
+/***********************************************************************
+ *           leave_handler
+ */
+static inline void leave_handler( struct thread_data *data, ucontext_t *sigcontext )
+{
+#ifdef __APPLE__
+    if (!is_inside_signal_stack( data, (void *)SP_sig(sigcontext )) &&
+        !is_inside_syscall( data, SP_sig(sigcontext )))
+    {
+        os_set_custom_x18_abi_enabled( true );
+    }
+    else
+    {
+        /* Could be returning to PE or not: restore the x18 ABI state from when the signal was raised. */
+        if ((uintptr_t)sigcontext->uc_link & 0x1)
+            os_set_custom_x18_abi_enabled( true );
+    }
+    sigcontext->uc_link = (void *)((uintptr_t)sigcontext->uc_link & ~0x1);
+#endif
+}
+
 
 /***********************************************************************
  *           save_context
@@ -317,7 +384,7 @@ static void save_context( CONTEXT *context, const ucontext_t *sigcontext )
     context->Lr   = LR_sig(sigcontext);     /* Link register */
     context->Sp   = SP_sig(sigcontext);     /* Stack pointer */
     context->Pc   = PC_sig(sigcontext);     /* Program Counter */
-    context->Cpsr = PSTATE_sig(sigcontext); /* Current State Register */
+    context->Cpsr = PSTATE_sig(sigcontext) & cpsr_user_mask; /* Current State Register */
     for (i = 0; i <= 28; i++) context->X[i] = REGn_sig( i, sigcontext );
     if (save_fpu( context->V, &context->Fpcr, &context->Fpsr, sigcontext ))
         context->ContextFlags |= CONTEXT_FLOATING_POINT;
@@ -329,7 +396,7 @@ static void save_context( CONTEXT *context, const ucontext_t *sigcontext )
  *
  * Build a sigcontext from the register values.
  */
-static void restore_context( const CONTEXT *context, ucontext_t *sigcontext )
+static void restore_context( struct thread_data *data, const CONTEXT *context, ucontext_t *sigcontext )
 {
     DWORD i;
 
@@ -337,7 +404,11 @@ static void restore_context( const CONTEXT *context, ucontext_t *sigcontext )
     {
         CONTEXT *user_context = (CONTEXT *)((context->Sp - sizeof(CONTEXT)) & ~15);
 
+<<<<<<< HEAD
+        data->teb->ChpeV2CpuAreaInfo->InSimulation = 1;
+=======
         NtCurrentTeb()->ChpeV2CpuAreaInfo->InSimulation = 1;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         *user_context = *context;
         user_context->ContextFlags = CONTEXT_FULL;
         SP_sig(sigcontext) = (ULONG_PTR)user_context;
@@ -351,9 +422,14 @@ static void restore_context( const CONTEXT *context, ucontext_t *sigcontext )
 
     FP_sig(sigcontext)     = context->Fp;   /* Frame pointer */
     LR_sig(sigcontext)     = context->Lr;   /* Link register */
+<<<<<<< HEAD
+    PSTATE_sig(sigcontext) = (PSTATE_sig(sigcontext) & ~cpsr_user_mask) | (context->Cpsr & cpsr_user_mask);
+=======
     PSTATE_sig(sigcontext) = context->Cpsr; /* Current State Register */
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     for (i = 0; i <= 28; i++) REGn_sig( i, sigcontext ) = context->X[i];
     restore_fpu( context, sigcontext );
+    leave_handler( data, sigcontext );
 }
 
 
@@ -362,9 +438,16 @@ static void restore_context( const CONTEXT *context, ucontext_t *sigcontext )
  */
 NTSTATUS signal_set_full_context( CONTEXT *context )
 {
+<<<<<<< HEAD
+    struct thread_data *data = get_thread_data();
+    struct syscall_frame *frame = get_syscall_frame( data );
+    struct arm64_thread_data *arm64_data = arm64_thread_data( data );
+    CHPE_V2_CPU_AREA_INFO *cpu_area = data->teb->ChpeV2CpuAreaInfo;
+=======
     struct syscall_frame *frame = get_syscall_frame();
     struct arm64_thread_data *arm64_data = arm64_thread_data();
     CHPE_V2_CPU_AREA_INFO *cpu_area = NtCurrentTeb()->ChpeV2CpuAreaInfo;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     NTSTATUS status;
 
     if (arm64_data->suspend_pending && !cpu_area->InSyscallCallback && !cpu_area->InSimulation)
@@ -399,7 +482,7 @@ void *get_native_context( CONTEXT *context )
  */
 void *get_wow_context( CONTEXT *context )
 {
-    return get_cpu_area( main_image_info.Machine );
+    return get_cpu_area( get_thread_data(), main_image_info.Machine );
 }
 
 
@@ -409,11 +492,13 @@ void *get_wow_context( CONTEXT *context )
  */
 NTSTATUS WINAPI NtSetContextThread( HANDLE handle, const CONTEXT *context )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct thread_data *data = get_thread_data();
+    struct syscall_frame *frame = get_syscall_frame( data );
     NTSTATUS ret = STATUS_SUCCESS;
     BOOL self = (handle == GetCurrentThread());
     DWORD flags = context->ContextFlags & ~CONTEXT_ARM64;
 
+    if (self && !frame) return STATUS_ACCESS_DENIED;
     if (self && (flags & CONTEXT_DEBUG_REGISTERS)) self = FALSE;
 
     if (!self)
@@ -434,15 +519,23 @@ NTSTATUS WINAPI NtSetContextThread( HANDLE handle, const CONTEXT *context )
         frame->lr    = context->Lr;
         frame->sp    = context->Sp;
         frame->pc    = context->Pc;
+<<<<<<< HEAD
+        frame->cpsr  = context->Cpsr & cpsr_user_mask;
+=======
         frame->cpsr  = context->Cpsr;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         if (is_emulated_code( frame->pc )) flags |= RESTORE_FLAGS_EMULATION;
         else frame->restore_flags &= ~RESTORE_FLAGS_EMULATION;
     }
-    if (flags & CONTEXT_FLOATING_POINT)
+    if (flags & (CONTEXT_FLOATING_POINT | CONTEXT_ARM64_FLOATING_POINT_LOW))
     {
         frame->fpcr = context->Fpcr;
         frame->fpsr = context->Fpsr;
-        memcpy( frame->v, context->V, sizeof(frame->v) );
+        memcpy( frame->v, context->V, 16 * sizeof(frame->v[0]) );
+    }
+    if (flags & (CONTEXT_FLOATING_POINT | CONTEXT_ARM64_FLOATING_POINT_HIGH))
+    {
+        memcpy( &frame->v[16], &context->V[16], 16 * sizeof(frame->v[0]) );
     }
     if (flags & CONTEXT_ARM64_X18)
     {
@@ -460,7 +553,8 @@ NTSTATUS WINAPI NtSetContextThread( HANDLE handle, const CONTEXT *context )
  */
 NTSTATUS WINAPI NtGetContextThread( HANDLE handle, CONTEXT *context )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct thread_data *data = get_thread_data();
+    struct syscall_frame *frame = get_syscall_frame( data );
     DWORD needed_flags = context->ContextFlags & ~CONTEXT_ARM64;
     BOOL self = (handle == GetCurrentThread());
 
@@ -469,6 +563,7 @@ NTSTATUS WINAPI NtGetContextThread( HANDLE handle, CONTEXT *context )
         NTSTATUS ret = get_thread_context( handle, context, &self, IMAGE_FILE_MACHINE_ARM64 );
         if (ret || !self) return ret;
     }
+    else if (!frame) return STATUS_ACCESS_DENIED;
 
     if (needed_flags & CONTEXT_INTEGER)
     {
@@ -486,12 +581,22 @@ NTSTATUS WINAPI NtGetContextThread( HANDLE handle, CONTEXT *context )
         context->Cpsr = frame->cpsr;
         context->ContextFlags |= CONTEXT_CONTROL;
     }
-    if (needed_flags & CONTEXT_FLOATING_POINT)
+    if (needed_flags & (CONTEXT_FLOATING_POINT | CONTEXT_ARM64_FLOATING_POINT_LOW))
     {
         context->Fpcr = frame->fpcr;
         context->Fpsr = frame->fpsr;
-        memcpy( context->V, frame->v, sizeof(context->V) );
-        context->ContextFlags |= CONTEXT_FLOATING_POINT;
+        memcpy( context->V, frame->v, 16 * sizeof(context->V[0]) );
+        context->ContextFlags |= CONTEXT_ARM64 | (needed_flags & (CONTEXT_FLOATING_POINT | CONTEXT_ARM64_FLOATING_POINT_LOW));
+    }
+    if (needed_flags & (CONTEXT_FLOATING_POINT | CONTEXT_ARM64_FLOATING_POINT_HIGH))
+    {
+        memcpy( &context->V[16], &frame->v[16], 16 * sizeof(frame->v[0]) );
+        context->ContextFlags |= CONTEXT_ARM64 | (needed_flags & CONTEXT_ARM64_FLOATING_POINT_HIGH);
+    }
+    if (needed_flags & CONTEXT_ARM64_X18)
+    {
+        context->X[18] = frame->x[18];
+        context->ContextFlags |= CONTEXT_ARM64_X18;
     }
     if (needed_flags & CONTEXT_ARM64_X18)
     {
@@ -510,6 +615,7 @@ NTSTATUS WINAPI NtGetContextThread( HANDLE handle, CONTEXT *context )
 NTSTATUS set_thread_wow64_context( HANDLE handle, const void *ctx, ULONG size )
 {
     BOOL self = (handle == GetCurrentThread());
+    struct thread_data *data = get_thread_data();
     USHORT machine;
     void *frame;
 
@@ -526,7 +632,7 @@ NTSTATUS set_thread_wow64_context( HANDLE handle, const void *ctx, ULONG size )
         if (ret || !self) return ret;
     }
 
-    if (!(frame = get_cpu_area( machine ))) return STATUS_INVALID_PARAMETER;
+    if (!(frame = get_cpu_area( data, machine ))) return STATUS_INVALID_PARAMETER;
 
     switch (machine)
     {
@@ -547,7 +653,7 @@ NTSTATUS set_thread_wow64_context( HANDLE handle, const void *ctx, ULONG size )
         }
         if (flags & CONTEXT_I386_CONTROL)
         {
-            WOW64_CPURESERVED *cpu = NtCurrentTeb()->TlsSlots[WOW64_TLS_CPURESERVED];
+            WOW64_CPURESERVED *cpu = data->teb->TlsSlots[WOW64_TLS_CPURESERVED];
 
             wow_frame->Esp    = context->Esp;
             wow_frame->Ebp    = context->Ebp;
@@ -581,7 +687,20 @@ NTSTATUS set_thread_wow64_context( HANDLE handle, const void *ctx, ULONG size )
         {
             memcpy( &wow_frame->FloatSave, &context->FloatSave, sizeof(context->FloatSave) );
         }
-        /* FIXME: CONTEXT_I386_XSTATE */
+        if (flags & CONTEXT_I386_XSTATE)
+        {
+            CONTEXT_EX *xctx = (CONTEXT_EX *)(context + 1);
+            CONTEXT_EX *wow_xctx = (CONTEXT_EX *)(wow_frame + 1);
+            XSTATE *xs = (XSTATE *)((char *)xctx + xctx->XState.Offset);
+            XSTATE *wow_xs = (XSTATE *)((char *)wow_xctx + wow_xctx->XState.Offset);
+
+            if (xs->Mask & XSTATE_MASK_AVX)
+            {
+                wow_xs->Mask = XSTATE_MASK_AVX;
+                wow_xs->YmmContext = xs->YmmContext;
+            }
+            else wow_xs->Mask = 0;
+        }
         break;
     }
 
@@ -634,6 +753,7 @@ NTSTATUS set_thread_wow64_context( HANDLE handle, const void *ctx, ULONG size )
 NTSTATUS get_thread_wow64_context( HANDLE handle, void *ctx, ULONG size )
 {
     BOOL self = (handle == GetCurrentThread());
+    struct thread_data *data = get_thread_data();
     USHORT machine;
     void *frame;
 
@@ -650,7 +770,7 @@ NTSTATUS get_thread_wow64_context( HANDLE handle, void *ctx, ULONG size )
         if (ret || !self) return ret;
     }
 
-    if (!(frame = get_cpu_area( machine ))) return STATUS_INVALID_PARAMETER;
+    if (!(frame = get_cpu_area( data, machine ))) return STATUS_INVALID_PARAMETER;
 
     switch (machine)
     {
@@ -706,7 +826,27 @@ NTSTATUS get_thread_wow64_context( HANDLE handle, void *ctx, ULONG size )
             context->Dr6 = wow_frame->Dr6;
             context->Dr7 = wow_frame->Dr7;
         }
-        /* FIXME: CONTEXT_I386_XSTATE */
+        if (needed_flags & CONTEXT_I386_XSTATE)
+        {
+            CONTEXT_EX *xctx = (CONTEXT_EX *)(context + 1);
+            CONTEXT_EX *wow_xctx = (CONTEXT_EX *)(wow_frame + 1);
+            XSTATE *xs = (XSTATE *)((char *)xctx + xctx->XState.Offset);
+            XSTATE *wow_xs = (XSTATE *)((char *)wow_xctx + wow_xctx->XState.Offset);
+
+            if (xctx->XState.Length < sizeof(XSAVE_AREA_HEADER) || xctx->XState.Length > sizeof(XSTATE))
+                return STATUS_INVALID_PARAMETER;
+
+            xs->Mask &= XSTATE_MASK_AVX;
+            xs->CompactionMask = 0;
+            memset( xs->Reserved, 0, sizeof(xs->Reserved) );
+            if (xs->Mask)
+            {
+                if (xctx->XState.Length < sizeof(XSTATE)) return STATUS_BUFFER_OVERFLOW;
+                if (wow_xs->Mask & XSTATE_MASK_AVX) xs->YmmContext = wow_xs->YmmContext;
+                else memset( &xs->YmmContext, 0, sizeof(xs->YmmContext) );
+            }
+            context->ContextFlags |= CONTEXT_I386_XSTATE;
+        }
         set_context_exception_reporting_flags( &context->ContextFlags, CONTEXT_SERVICE_ACTIVE );
         break;
     }
@@ -759,18 +899,30 @@ NTSTATUS get_thread_wow64_context( HANDLE handle, void *ctx, ULONG size )
 /***********************************************************************
  *           setup_raise_exception
  */
-static void setup_raise_exception( ucontext_t *sigcontext, EXCEPTION_RECORD *rec, CONTEXT *context )
+static void setup_raise_exception( struct thread_data *data, ucontext_t *sigcontext,
+                                   EXCEPTION_RECORD *rec, CONTEXT *context )
 {
+<<<<<<< HEAD
+    CHPE_V2_CPU_AREA_INFO *chpe = data->teb->ChpeV2CpuAreaInfo;
+=======
     CHPE_V2_CPU_AREA_INFO *chpe = NtCurrentTeb()->ChpeV2CpuAreaInfo;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     struct exc_stack_layout *stack;
     void *stack_ptr = (void *)(SP_sig(sigcontext) & ~15);
 
     if (!chpe || !chpe->InSimulation)
     {
+<<<<<<< HEAD
+        NTSTATUS status = send_debug_event( data, rec, context, TRUE );
+        if (status == DBG_CONTINUE || status == DBG_EXCEPTION_HANDLED)
+        {
+            restore_context( data, context, sigcontext );
+=======
         NTSTATUS status = send_debug_event( rec, context, TRUE, TRUE );
         if (status == DBG_CONTINUE || status == DBG_EXCEPTION_HANDLED)
         {
             restore_context( context, sigcontext );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
             return;
         }
     }
@@ -778,31 +930,15 @@ static void setup_raise_exception( ucontext_t *sigcontext, EXCEPTION_RECORD *rec
     /* fix up instruction pointer in context for EXCEPTION_BREAKPOINT */
     if (rec->ExceptionCode == EXCEPTION_BREAKPOINT) context->Pc -= 4;
 
-    stack = virtual_setup_exception( stack_ptr, sizeof(*stack), rec );
+    stack = virtual_setup_exception( data, stack_ptr, sizeof(*stack), rec );
     stack->rec = *rec;
     stack->context = *context;
     context_init_empty_xstate( &stack->context, stack->redzone );
-    stack->sp = stack->context.Sp;
-    stack->pc = stack->context.Pc;
 
     SP_sig(sigcontext) = (ULONG_PTR)stack;
     PC_sig(sigcontext) = (ULONG_PTR)pKiUserExceptionDispatcher;
-    REGn_sig(18, sigcontext) = (ULONG_PTR)NtCurrentTeb();
-}
-
-
-/***********************************************************************
- *           setup_exception
- *
- * Modify the signal context to call the exception raise function.
- */
-static void setup_exception( ucontext_t *sigcontext, EXCEPTION_RECORD *rec )
-{
-    CONTEXT context;
-
-    rec->ExceptionAddress = (void *)PC_sig(sigcontext);
-    save_context( &context, sigcontext );
-    setup_raise_exception( sigcontext, rec, &context );
+    REGn_sig(18, sigcontext) = (ULONG_PTR)data->teb;
+    leave_handler( data, sigcontext );
 }
 
 
@@ -812,7 +948,8 @@ static void setup_exception( ucontext_t *sigcontext, EXCEPTION_RECORD *rec )
 NTSTATUS call_user_apc_dispatcher( CONTEXT *context, unsigned int flags, ULONG_PTR arg1, ULONG_PTR arg2, ULONG_PTR arg3,
                                    PNTAPCFUNC func, NTSTATUS status )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct thread_data *data = get_thread_data();
+    struct syscall_frame *frame = get_syscall_frame( data );
     ULONG64 sp = context ? context->Sp : frame->sp;
     struct apc_stack_layout *stack;
 
@@ -848,18 +985,18 @@ NTSTATUS call_user_apc_dispatcher( CONTEXT *context, unsigned int flags, ULONG_P
 /***********************************************************************
  *           call_raise_user_exception_dispatcher
  */
-void call_raise_user_exception_dispatcher(void)
+void call_raise_user_exception_dispatcher( struct thread_data *data )
 {
-    get_syscall_frame()->pc = (UINT64)pKiRaiseUserExceptionDispatcher;
+    get_syscall_frame(data)->pc = (UINT64)pKiRaiseUserExceptionDispatcher;
 }
 
 
 /***********************************************************************
  *           call_user_exception_dispatcher
  */
-NTSTATUS call_user_exception_dispatcher( EXCEPTION_RECORD *rec, CONTEXT *context )
+NTSTATUS call_user_exception_dispatcher( struct thread_data *data, EXCEPTION_RECORD *rec, CONTEXT *context )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame = get_syscall_frame( data );
     struct exc_stack_layout *stack;
     NTSTATUS status = NtSetContextThread( GetCurrentThread(), context );
 
@@ -868,8 +1005,6 @@ NTSTATUS call_user_exception_dispatcher( EXCEPTION_RECORD *rec, CONTEXT *context
     memmove( &stack->context, context, sizeof(*context) );
     memmove( &stack->rec, rec, sizeof(*rec) );
     context_init_empty_xstate( &stack->context, stack->redzone );
-    stack->sp = stack->context.Sp;
-    stack->pc = stack->context.Pc;
 
     frame->pc = (ULONG64)pKiUserExceptionDispatcher;
     frame->sp = (ULONG64)stack;
@@ -911,6 +1046,16 @@ __ASM_GLOBAL_FUNC( call_user_mode_callback,
                    "stp d12, d13, [x29, #0x80]\n\t"
                    "stp d14, d15, [x29, #0x90]\n\t"
                    "stp x1, x2, [x29, #0xa0]\n\t" /* ret_ptr, ret_len */
+#ifdef __APPLE__
+                   "mov x20, x0\n\t"
+                   "mov x21, x3\n\t"
+                   "mov x22, x4\n\t"
+                   "mov x0, #1\n\t"
+                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "mov x4,  x22\n\t"
+                   "mov x3,  x21\n\t"
+                   "mov x0,  x20\n\t"
+#endif
                    "mov x18, x4\n\t"              /* teb */
                    "mrs x1, fpcr\n\t"
                    "mrs x2, fpsr\n\t"
@@ -924,11 +1069,12 @@ __ASM_GLOBAL_FUNC( call_user_mode_callback,
                    "add x8, x29, #0xd0\n\t"
                    "stp x7, x8, [x1, #0x110]\n\t" /* frame->prev_frame,syscall_cfa */
                    "ldr w11, [x18, #0x380]\n\t"   /* thread_data->syscall_trace */
-                   "cbnz x11, 1f\n\t"
+                   "cbnz x11, 2f\n\t"
                    /* switch to user stack */
-                   "mov sp, x0\n\t"               /* user_sp */
+                   "1:mov sp, x0\n\t"             /* user_sp */
+                   __ASM_LOCAL_LABEL("call_user_mode_callback_user_stack") ":\n\t"
                    "br x3\n"
-                   "1:\tmov x19, x18\n\t"         /* teb */
+                   "2:\tmov x19, x18\n\t"         /* teb */
                    "mov x20, x0\n\t"              /* user_sp */
                    "mov x21, x3\n\t"              /* func */
                    "mov sp, x1\n\t"
@@ -937,8 +1083,9 @@ __ASM_GLOBAL_FUNC( call_user_mode_callback,
                    "str x0, [x29, #0xc0]\n\t"     /* id */
                    "bl " __ASM_NAME("trace_usercall") "\n\t"
                    "mov x18, x19\n\t"             /* teb */
-                   "mov sp, x20\n\t"              /* user_sp */
-                   "br x21" )
+                   "mov x0, x20\n\t"              /* user_sp */
+                   "mov x3, x21\n\t"
+                   "b 1b" )
 
 
 /***********************************************************************
@@ -1033,12 +1180,12 @@ __ASM_GLOBAL_FUNC( user_mode_abort_thread,
  */
 NTSTATUS KeUserModeCallback( ULONG id, const void *args, ULONG len, void **ret_ptr, ULONG *ret_len )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct thread_data *data = get_thread_data();
+    struct syscall_frame *frame = get_syscall_frame( data );
     ULONG64 sp = (frame->sp - offsetof( struct callback_stack_layout, args_data[len] ) - 16) & ~15;
     struct callback_stack_layout *stack = (struct callback_stack_layout *)sp;
 
-    if ((char *)ntdll_get_thread_data()->kernel_stack + min_kernel_stack > (char *)&frame)
-        return STATUS_STACK_OVERFLOW;
+    if ((char *)get_kernel_stack( data ) + min_kernel_stack > (char *)&frame) return STATUS_STACK_OVERFLOW;
 
     stack->args = stack->args_data;
     stack->len  = len;
@@ -1047,7 +1194,7 @@ NTSTATUS KeUserModeCallback( ULONG id, const void *args, ULONG len, void **ret_p
     stack->sp   = frame->sp;
     stack->pc   = frame->pc;
     memcpy( stack->args_data, args, len );
-    return call_user_mode_callback( sp, ret_ptr, ret_len, pKiUserCallbackDispatcher, NtCurrentTeb() );
+    return call_user_mode_callback( sp, ret_ptr, ret_len, pKiUserCallbackDispatcher, data->teb );
 }
 
 
@@ -1056,8 +1203,11 @@ NTSTATUS KeUserModeCallback( ULONG id, const void *args, ULONG len, void **ret_p
  */
 NTSTATUS WINAPI NtCallbackReturn( void *ret_ptr, ULONG ret_len, NTSTATUS status )
 {
-    if (!get_syscall_frame()->prev_frame) return STATUS_NO_CALLBACK_ACTIVE;
-    user_mode_callback_return( ret_ptr, ret_len, status, NtCurrentTeb() );
+    struct thread_data *data = get_thread_data();
+    struct syscall_frame *frame = get_syscall_frame( data );
+
+    if (!frame->prev_frame) return STATUS_NO_CALLBACK_ACTIVE;
+    user_mode_callback_return( ret_ptr, ret_len, status, data->teb );
 }
 
 
@@ -1066,16 +1216,15 @@ NTSTATUS WINAPI NtCallbackReturn( void *ret_ptr, ULONG ret_len, NTSTATUS status 
  *
  * Handle a page fault happening during a system call.
  */
-static BOOL handle_syscall_fault( ucontext_t *context, EXCEPTION_RECORD *rec )
+static BOOL handle_syscall_fault( struct thread_data *data, ucontext_t *context, EXCEPTION_RECORD *rec )
 {
-    struct syscall_frame *frame = get_syscall_frame();
+    struct syscall_frame *frame;
     DWORD i;
 
-    if (!is_inside_syscall( SP_sig(context) )) return FALSE;
+    if (!is_inside_syscall( data, SP_sig(context) )) return FALSE;
 
-    TRACE( "code=%x flags=%x addr=%p pc=%p tid=%04x\n",
-           rec->ExceptionCode, rec->ExceptionFlags, rec->ExceptionAddress,
-           (void *)PC_sig(context), GetCurrentThreadId() );
+    TRACE( "code=%x flags=%x addr=%p pc=%p\n",
+           rec->ExceptionCode, rec->ExceptionFlags, rec->ExceptionAddress, (void *)PC_sig(context) );
     for (i = 0; i < rec->NumberParameters; i++)
         TRACE( " info[%d]=%016lx\n", i, rec->ExceptionInformation[i] );
 
@@ -1104,49 +1253,87 @@ static BOOL handle_syscall_fault( ucontext_t *context, EXCEPTION_RECORD *rec )
           (DWORD64)REGn_sig(28, context), (DWORD64)FP_sig(context),
           (DWORD64)LR_sig(context), (DWORD64)SP_sig(context) );
 
+<<<<<<< HEAD
+    if (data->jmp_buf)
+=======
     if (rec->ExceptionCode == STATUS_ACCESS_VIOLATION
             && is_inside_syscall_stack_guard( (char *)rec->ExceptionInformation[1] ))
         ERR_(seh)( "Syscall stack overrun.\n ");
 
     if (ntdll_get_thread_data()->jmp_buf)
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     {
         TRACE( "returning to handler\n" );
-        REGn_sig(0, context) = (ULONG_PTR)ntdll_get_thread_data()->jmp_buf;
+        REGn_sig(0, context) = (ULONG_PTR)data->jmp_buf;
         REGn_sig(1, context) = 1;
         PC_sig(context)      = (ULONG_PTR)longjmp;
-        ntdll_get_thread_data()->jmp_buf = NULL;
+        data->jmp_buf = NULL;
+        return TRUE;
     }
-    else
+    if ((frame = get_syscall_frame( data )))
     {
         TRACE( "returning to user mode ip=%p ret=%08x\n", (void *)frame->pc, rec->ExceptionCode );
         REGn_sig(0, context)  = rec->ExceptionCode;
-        REGn_sig(18, context) = (ULONG_PTR)NtCurrentTeb();
+        REGn_sig(1, context)  = (ULONG_PTR)data->teb;
         SP_sig(context)       = (ULONG_PTR)frame;
         PC_sig(context)       = (ULONG_PTR)__wine_syscall_dispatcher_return;
+        return TRUE;
     }
-    return TRUE;
+    return FALSE;
 }
 
 
 /**********************************************************************
  *		segv_handler
  *
- * Handler for SIGSEGV.
+ * Handler for SIGSEGV and related errors.
  */
-static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+static void segv_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
-    EXCEPTION_RECORD rec = { 0 };
-    ucontext_t *context = sigcontext;
-    DWORD64 esr = get_fault_esr( context );
+    ucontext_t *sigcontext = _sigcontext;
+    struct thread_data *data = init_handler( sigcontext );
+    CONTEXT context;
+    EXCEPTION_RECORD rec = { .ExceptionAddress = (void *)PC_sig(sigcontext) };
+    DWORD64 esr = get_fault_esr( sigcontext );
 
-    rec.NumberParameters = 2;
-    if ((esr & 0xf0000000) == 0x80000000) rec.ExceptionInformation[0] = EXCEPTION_EXECUTE_FAULT;
-    else if (esr & 0x40) rec.ExceptionInformation[0] = EXCEPTION_WRITE_FAULT;
-    else rec.ExceptionInformation[0] = EXCEPTION_READ_FAULT;
+    switch (ESR_ELx_EC(esr))
+    {
+    case ESR_ELx_EC_IABT_LOW:
+    case ESR_ELx_EC_IABT_CUR:
+    case ESR_ELx_EC_PC_ALIGN:
+        rec.ExceptionInformation[0] = EXCEPTION_EXECUTE_FAULT;
+        break;
+    case ESR_ELx_EC_DABT_LOW:
+    case ESR_ELx_EC_DABT_CUR:
+        if (ESR_ELx_ISS_DFSC(esr) == ESR_ELx_ISS_DFSC_ALIGN_FAULT)
+        {
+            rec.ExceptionCode = EXCEPTION_DATATYPE_MISALIGNMENT;
+            save_context( &context, sigcontext );
+            setup_raise_exception( data, sigcontext, &rec, &context );
+            return;
+        }
+
+        if (ESR_ELx_ISS_DABT_WNR(esr))
+            rec.ExceptionInformation[0] = EXCEPTION_WRITE_FAULT;
+        else
+            rec.ExceptionInformation[0] = EXCEPTION_READ_FAULT;
+        break;
+    default:
+        rec.ExceptionInformation[0] = EXCEPTION_READ_FAULT;
+        break;
+    }
     rec.ExceptionInformation[1] = (ULONG_PTR)siginfo->si_addr;
-    if (!virtual_handle_fault( &rec, (void *)SP_sig(context) )) return;
-    if (handle_syscall_fault( context, &rec )) return;
-    setup_exception( context, &rec );
+    rec.NumberParameters = 2;
+
+    if (!virtual_handle_fault( data, &rec, (void *)SP_sig(sigcontext) ))
+    {
+        leave_handler( data, sigcontext );
+        return;
+    }
+    if (handle_syscall_fault( data, sigcontext, &rec )) return;
+
+    save_context( &context, sigcontext );
+    setup_raise_exception( data, sigcontext, &rec, &context );
 }
 
 
@@ -1155,39 +1342,31 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
  *
  * Handler for SIGILL.
  */
-static void ill_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+static void ill_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
-    EXCEPTION_RECORD rec = { EXCEPTION_ILLEGAL_INSTRUCTION };
-    ucontext_t *context = sigcontext;
+    ucontext_t *sigcontext = _sigcontext;
+    struct thread_data *data = init_handler( sigcontext );
+    CONTEXT context;
+    EXCEPTION_RECORD rec = { .ExceptionCode = EXCEPTION_ILLEGAL_INSTRUCTION,
+                             .ExceptionAddress = (void *)PC_sig(sigcontext) };
 
-    if (!(PSTATE_sig( context ) & 0x10) && /* AArch64 (not WoW) */
-        !(PC_sig( context ) & 3))
+    if (!(PSTATE_sig( sigcontext ) & 0x10) && /* AArch64 (not WoW) */
+        !(PC_sig( sigcontext ) & 3))
     {
-        ULONG instr = *(ULONG *)PC_sig( context );
+        ULONG instr = *(ULONG *)PC_sig( sigcontext );
         /* emulate mrs xN, CurrentEL */
         if ((instr & ~0x1f) == 0xd5384240) {
             ULONG reg = instr & 0x1f;
             /* ignore writes to xzr */
-            if (reg != 31) REGn_sig(reg, context) = 0;
-            PC_sig(context) += 4;
+            if (reg != 31) REGn_sig(reg, sigcontext) = 0;
+            PC_sig(sigcontext) += 4;
+            leave_handler( data, sigcontext );
             return;
         }
     }
 
-    setup_exception( sigcontext, &rec );
-}
-
-
-/**********************************************************************
- *		bus_handler
- *
- * Handler for SIGBUS.
- */
-static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
-{
-    EXCEPTION_RECORD rec = { EXCEPTION_DATATYPE_MISALIGNMENT };
-
-    setup_exception( sigcontext, &rec );
+    save_context( &context, sigcontext );
+    setup_raise_exception( data, sigcontext, &rec, &context );
 }
 
 
@@ -1196,58 +1375,66 @@ static void bus_handler( int signal, siginfo_t *siginfo, void *sigcontext )
  *
  * Handler for SIGTRAP.
  */
-static void trap_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+static void trap_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
-    EXCEPTION_RECORD rec = { 0 };
-    ucontext_t *context = sigcontext;
-    CONTEXT ctx;
+    ucontext_t *sigcontext = _sigcontext;
+    struct thread_data *data = init_handler( sigcontext );
+    CONTEXT context;
+    EXCEPTION_RECORD rec = { .ExceptionCode = EXCEPTION_ILLEGAL_INSTRUCTION,
+                             .ExceptionAddress = (void *)PC_sig(sigcontext) };
+    DWORD64 esr = 0;
 
-    rec.ExceptionAddress = (void *)PC_sig(context);
-    save_context( &ctx, sigcontext );
+    save_context( &context, sigcontext );
 
+#ifdef linux
+    /* Only SIGSEGV/SIGBUS expose ESR, synthesize it instead. */
     switch (siginfo->si_code)
     {
     case TRAP_TRACE:
-        rec.ExceptionCode = EXCEPTION_SINGLE_STEP;
+        esr = make_esr( ESR_ELx_EC_SOFTSTP_CUR, 0 );
         break;
     case TRAP_BRKPT:
-        /* debug exceptions do not update ESR on Linux, so we fetch the instruction directly. */
-        if (!(PSTATE_sig( context ) & 0x10) && /* AArch64 (not WoW) */
-            !(PC_sig( context ) & 3))
-        {
-            ULONG imm = (*(ULONG *)PC_sig( context ) >> 5) & 0xffff;
-            switch (imm)
-            {
-            case 0xf000:
-                ctx.Pc += 4;  /* skip the brk instruction */
-                rec.ExceptionCode = EXCEPTION_BREAKPOINT;
-                rec.NumberParameters = 1;
-                break;
-            case 0xf001:
-                rec.ExceptionCode = STATUS_ASSERTION_FAILURE;
-                break;
-            case 0xf003:
-                rec.ExceptionCode = STATUS_STACK_BUFFER_OVERRUN;
-                rec.ExceptionFlags = EXCEPTION_NONCONTINUABLE;
-                rec.NumberParameters = 1;
-                rec.ExceptionInformation[0] = ctx.X[0];
-                NtRaiseException( &rec, &ctx, FALSE );
-                break;
-            case 0xf004:
-                rec.ExceptionCode = EXCEPTION_INT_DIVIDE_BY_ZERO;
-                break;
-            default:
-                rec.ExceptionCode = EXCEPTION_ILLEGAL_INSTRUCTION;
-                break;
-            }
-        }
+        if (!(PSTATE_sig( sigcontext ) & 0x10) && /* AArch64 (not WoW) */
+            !(PC_sig( sigcontext ) & 3))
+            esr = make_esr( ESR_ELx_EC_BRK64, *(ULONG *)PC_sig( sigcontext ) >> 5 );
         break;
-    default:
-        rec.ExceptionCode = EXCEPTION_ILLEGAL_INSTRUCTION;
+    }
+#else
+    esr = get_fault_esr( sigcontext );
+#endif
+
+    switch (ESR_ELx_EC(esr))
+    {
+    case ESR_ELx_EC_SOFTSTP_LOW:
+    case ESR_ELx_EC_SOFTSTP_CUR:
+        rec.ExceptionCode = EXCEPTION_SINGLE_STEP;
+        break;
+    case ESR_ELx_EC_BRK64: /* bkpt */
+        switch (ESR_ELx_ISS_BRK_COMMENT(esr))
+        {
+        case 0xf000:
+            context.Pc += 4;  /* skip the brk instruction */
+            rec.ExceptionCode = EXCEPTION_BREAKPOINT;
+            rec.NumberParameters = 1;
+            break;
+        case 0xf001:
+            rec.ExceptionCode = STATUS_ASSERTION_FAILURE;
+            break;
+        case 0xf003:
+            rec.ExceptionCode = STATUS_STACK_BUFFER_OVERRUN;
+            rec.ExceptionFlags = EXCEPTION_NONCONTINUABLE;
+            rec.NumberParameters = 1;
+            rec.ExceptionInformation[0] = context.X[0];
+            NtRaiseException( &rec, &context, FALSE );
+            break;
+        case 0xf004:
+            rec.ExceptionCode = EXCEPTION_INT_DIVIDE_BY_ZERO;
+            break;
+        }
         break;
     }
 
-    setup_raise_exception( sigcontext, &rec, &ctx );
+    setup_raise_exception( data, sigcontext, &rec, &context );
 }
 
 /**********************************************************************
@@ -1255,9 +1442,12 @@ static void trap_handler( int signal, siginfo_t *siginfo, void *sigcontext )
  *
  * Handler for SIGFPE.
  */
-static void fpe_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+static void fpe_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
-    EXCEPTION_RECORD rec = { 0 };
+    ucontext_t *sigcontext = _sigcontext;
+    struct thread_data *data = init_handler( sigcontext );
+    CONTEXT context;
+    EXCEPTION_RECORD rec = { .ExceptionAddress = (void *)PC_sig(sigcontext) };
 
     switch (siginfo->si_code & 0xffff )
     {
@@ -1303,7 +1493,8 @@ static void fpe_handler( int signal, siginfo_t *siginfo, void *sigcontext )
         rec.ExceptionCode = EXCEPTION_FLT_INVALID_OPERATION;
         break;
     }
-    setup_exception( sigcontext, &rec );
+    save_context( &context, sigcontext );
+    setup_raise_exception( data, sigcontext, &rec, &context );
 }
 
 
@@ -1312,14 +1503,19 @@ static void fpe_handler( int signal, siginfo_t *siginfo, void *sigcontext )
  *
  * Handler for SIGINT.
  */
-static void int_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+static void int_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
+    ucontext_t *sigcontext = _sigcontext;
+    struct thread_data *data = init_handler( sigcontext );
     HANDLE handle;
 
-    if (!p__wine_ctrl_routine) return;
-    if (!NtCreateThreadEx( &handle, THREAD_ALL_ACCESS, NULL, NtCurrentProcess(),
-                           p__wine_ctrl_routine, 0 /* CTRL_C_EVENT */, 0, 0, 0, 0, NULL ))
-        NtClose( handle );
+    if (p__wine_ctrl_routine)
+    {
+        if (!NtCreateThreadEx( &handle, THREAD_ALL_ACCESS, NULL, NtCurrentProcess(),
+                               p__wine_ctrl_routine, 0 /* CTRL_C_EVENT */, 0, 0, 0, 0, NULL ))
+            NtClose( handle );
+    }
+    leave_handler( data, sigcontext );
 }
 
 
@@ -1328,11 +1524,17 @@ static void int_handler( int signal, siginfo_t *siginfo, void *sigcontext )
  *
  * Handler for SIGABRT.
  */
-static void abrt_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+static void abrt_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
-    EXCEPTION_RECORD rec = { EXCEPTION_WINE_ASSERTION, EXCEPTION_NONCONTINUABLE };
+    ucontext_t *sigcontext = _sigcontext;
+    struct thread_data *data = init_handler( sigcontext );
+    CONTEXT context;
+    EXCEPTION_RECORD rec = { .ExceptionCode = EXCEPTION_WINE_ASSERTION,
+                             .ExceptionFlags = EXCEPTION_NONCONTINUABLE,
+                             .ExceptionAddress = (void *)PC_sig(sigcontext) };
 
-    setup_exception( sigcontext, &rec );
+    save_context( &context, sigcontext );
+    setup_raise_exception( data, sigcontext, &rec, &context );
 }
 
 
@@ -1341,12 +1543,38 @@ static void abrt_handler( int signal, siginfo_t *siginfo, void *sigcontext )
  *
  * Handler for SIGQUIT.
  */
-static void quit_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+static void quit_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
-    ucontext_t *context = sigcontext;
+    ucontext_t *sigcontext = _sigcontext;
+    struct thread_data *data = init_handler( sigcontext );
 
-    if (!is_inside_syscall( SP_sig(context) )) user_mode_abort_thread( 0, get_syscall_frame() );
-    abort_thread(0);
+    if (is_inside_syscall( data, SP_sig(sigcontext) )) abort_thread(0);
+    user_mode_abort_thread( 0, get_syscall_frame( data ));
+}
+
+
+/***********************************************************************
+ *           save_syscall_entry_frame
+ *
+ * Save the syscall frame from the syscall dispatcher entry context.
+ */
+static void save_syscall_entry_frame( ucontext_t *sigcontext )
+{
+    struct syscall_frame *frame = get_syscall_frame( get_thread_data() );
+    unsigned int i;
+
+    for (i = 18; i < 29; i++) frame->x[i] = REGn_sig( i, sigcontext );
+    frame->fp = FP_sig( sigcontext );
+    frame->lr = REGn_sig( 9, sigcontext );
+    frame->sp = SP_sig(sigcontext);
+    frame->pc = LR_sig(sigcontext);
+    frame->cpsr = PSTATE_sig(sigcontext) & cpsr_user_mask;
+    frame->restore_flags = 0;
+    frame->syscall_id = REGn_sig( 8, sigcontext );
+    save_fpu( frame->v, &frame->fpcr, &frame->fpsr, sigcontext );
+
+    REGn_sig( 11, sigcontext ) = frame->sp;
+    SP_sig(sigcontext) = (ULONG_PTR)frame;
 }
 
 
@@ -1383,6 +1611,10 @@ static void save_syscall_entry_frame( ucontext_t *sigcontext )
 static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
     ucontext_t *sigcontext = _sigcontext;
+<<<<<<< HEAD
+    struct thread_data *data = init_handler( sigcontext );
+=======
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     CHPE_V2_CPU_AREA_INFO *chpe;
     CONTEXT context;
 
@@ -1390,6 +1622,10 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
     extern const ULONG_PTR __wine_syscall_dispatcher_user_stack;
     extern const ULONG_PTR __wine_unix_call_dispatcher_kernel_stack_ptr;
     extern const ULONG_PTR __wine_unix_call_dispatcher_user_stack;
+<<<<<<< HEAD
+    extern const ULONG_PTR call_user_mode_callback_user_stack_ptr;
+=======
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     /* if we're in a syscall dispatcher, but not yet on the syscall stack, construct
      * the frame now from the signal context. */
@@ -1408,11 +1644,27 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
     else if (PC_sig(sigcontext) == __wine_syscall_dispatcher_user_stack ||
         PC_sig(sigcontext) == __wine_unix_call_dispatcher_user_stack)
     {
+<<<<<<< HEAD
+        struct syscall_frame *frame = get_syscall_frame( data );
+        PC_sig(sigcontext) = frame->pc;
+    }
+    else if (PC_sig(sigcontext) == call_user_mode_callback_user_stack_ptr)
+    {
+        PC_sig(sigcontext) = REGn_sig(3, sigcontext);
+    }
+
+    if (!data->teb)
+    {
+        server_select( NULL, 0, SELECT_INTERRUPTIBLE, 0, NULL, NULL );
+    }
+    else if ((chpe = data->teb->ChpeV2CpuAreaInfo) && chpe->SuspendDoorbell &&
+=======
         struct syscall_frame *frame = get_syscall_frame();
         PC_sig(sigcontext) = frame->pc;
     }
 
     if ((chpe = NtCurrentTeb()->ChpeV2CpuAreaInfo) && chpe->SuspendDoorbell &&
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
              (chpe->InSimulation || chpe->InSyscallCallback))
     {
         NTSTATUS status = server_select( NULL, 0, SELECT_INTERRUPTIBLE | SELECT_COOPERATIVE_SUSPEND,
@@ -1420,10 +1672,17 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
         if (status == STATUS_THREAD_WAS_SUSPENDED)
         {
             *chpe->SuspendDoorbell = -1;
+<<<<<<< HEAD
+            arm64_thread_data( data )->suspend_pending = TRUE;
+        }
+    }
+    else if (is_inside_syscall( data, SP_sig(sigcontext) ))
+=======
             arm64_thread_data()->suspend_pending = TRUE;
         }
     }
     else if (is_inside_syscall( SP_sig(sigcontext) ))
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     {
         context.ContextFlags = CONTEXT_FULL | CONTEXT_ARM64_X18 | CONTEXT_EXCEPTION_REQUEST;
         NtGetContextThread( GetCurrentThread(), &context );
@@ -1435,8 +1694,14 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
         save_context( &context, sigcontext );
         context.ContextFlags |= CONTEXT_EXCEPTION_REPORTING;
         wait_suspend( &context );
+<<<<<<< HEAD
+        restore_context( data, &context, sigcontext );
+        return;
+=======
         restore_context( &context, sigcontext );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     }
+    leave_handler( data, sigcontext );
 }
 
 
@@ -1448,17 +1713,34 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 static void usr2_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 {
     ucontext_t *sigcontext = _sigcontext;
+<<<<<<< HEAD
+    struct thread_data *data = init_handler( sigcontext );
+    struct syscall_frame *frame = get_syscall_frame( data );
+    DWORD i;
+
+    if (!is_inside_syscall( data, SP_sig(sigcontext) ) ||
+        !frame)
+    {
+        leave_handler( data, sigcontext );
+        return;
+    }
+=======
     struct syscall_frame *frame = get_syscall_frame();
     DWORD i;
 
     if (!is_inside_syscall( SP_sig(sigcontext) )) return;
     if (!frame) return;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     if (is_emulated_code( frame->pc ))
     {
         CONTEXT *user_context = (CONTEXT *)((frame->sp - sizeof(CONTEXT)) & ~15);
 
+<<<<<<< HEAD
+        data->teb->ChpeV2CpuAreaInfo->InSimulation = 1;
+=======
         NtCurrentTeb()->ChpeV2CpuAreaInfo->InSimulation = 1;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         user_context->ContextFlags = CONTEXT_FULL;
         NtGetContextThread( GetCurrentThread(), user_context );
         SP_sig(sigcontext) = (ULONG_PTR)user_context;
@@ -1471,7 +1753,11 @@ static void usr2_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
     }
     FP_sig(sigcontext)     = frame->fp;
     LR_sig(sigcontext)     = frame->lr;
+<<<<<<< HEAD
+    PSTATE_sig(sigcontext) = (PSTATE_sig(sigcontext) & ~cpsr_user_mask) | frame->cpsr;
+=======
     PSTATE_sig(sigcontext) = frame->cpsr;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     for (i = 0; i <= 28; i++) REGn_sig( i, sigcontext ) = frame->x[i];
 
 #ifdef linux
@@ -1498,6 +1784,7 @@ static void usr2_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
     sigcontext->uc_mcontext->__ns.__fpsr = frame->fpsr;
     memcpy( sigcontext->uc_mcontext->__ns.__v, frame->v, sizeof(frame->v) );
 #endif
+    leave_handler( data, sigcontext );
 }
 
 
@@ -1507,14 +1794,6 @@ static void usr2_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
 NTSTATUS get_thread_ldt_entry( HANDLE handle, THREAD_DESCRIPTOR_INFORMATION *info, ULONG len )
 {
     return STATUS_NOT_IMPLEMENTED;
-}
-
-
-/**********************************************************************
- *             signal_init_threading
- */
-void signal_init_threading(void)
-{
 }
 
 
@@ -1538,15 +1817,12 @@ void signal_free_thread( TEB *teb )
 /**********************************************************************
  *		signal_init_process
  */
-void signal_init_process(void)
+void signal_init_process( TEB *teb )
 {
     struct sigaction sig_act;
-    struct ntdll_thread_data *thread_data = ntdll_get_thread_data();
-    void *kernel_stack = (char *)thread_data->kernel_stack + kernel_stack_size;
 
-    thread_data->syscall_frame = (struct syscall_frame *)kernel_stack - 1;
-
-    signal_alloc_thread( NtCurrentTeb() );
+    alloc_syscall_frame( sizeof(struct syscall_frame) );
+    signal_alloc_thread( teb );
 
     sig_act.sa_mask = server_block_set;
     sig_act.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
@@ -1566,11 +1842,10 @@ void signal_init_process(void)
     sig_act.sa_sigaction = trap_handler;
     if (sigaction( SIGTRAP, &sig_act, NULL ) == -1) goto error;
     sig_act.sa_sigaction = segv_handler;
+    if (sigaction( SIGBUS, &sig_act, NULL ) == -1) goto error;
     if (sigaction( SIGSEGV, &sig_act, NULL ) == -1) goto error;
     sig_act.sa_sigaction = ill_handler;
     if (sigaction( SIGILL, &sig_act, NULL ) == -1) goto error;
-    sig_act.sa_sigaction = bus_handler;
-    if (sigaction( SIGBUS, &sig_act, NULL ) == -1) goto error;
     return;
 
  error:
@@ -1584,15 +1859,19 @@ void signal_init_process(void)
  */
 void syscall_dispatcher_return_slowpath(void)
 {
+#ifdef __APPLE__
+    os_set_custom_x18_abi_enabled( false );
+#endif
     raise( SIGUSR2 );
 }
 
 /***********************************************************************
  *           init_syscall_frame
  */
-void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, BOOL suspend, TEB *teb )
+void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, TEB *teb )
 {
-    struct syscall_frame *frame = ((struct ntdll_thread_data *)&teb->GdiTebBatch)->syscall_frame;
+    struct thread_data *data = get_thread_data();
+    struct syscall_frame *frame = get_syscall_frame( data );
     CONTEXT *ctx, context = { CONTEXT_ALL };
     I386_CONTEXT *i386_context;
     ARM_CONTEXT *arm_context;
@@ -1603,10 +1882,10 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, BOOL suspend, 
     context.Sp  = (DWORD64)teb->Tib.StackBase;
     context.Pc  = (DWORD64)pRtlUserThreadStart;
 
-    if ((i386_context = get_cpu_area( IMAGE_FILE_MACHINE_I386 )))
+    if ((i386_context = get_cpu_area( data, IMAGE_FILE_MACHINE_I386 )))
     {
         XMM_SAVE_AREA32 *fpu = (XMM_SAVE_AREA32 *)i386_context->ExtendedRegisters;
-        i386_context->ContextFlags = CONTEXT_I386_ALL;
+        i386_context->ContextFlags = CONTEXT_I386_ALL | CONTEXT_I386_XSTATE;
         i386_context->Eax = (ULONG_PTR)entry;
         i386_context->Ebx = (arg == peb ? (ULONG_PTR)wow_peb : (ULONG_PTR)arg);
         i386_context->Esp = get_wow_teb( teb )->Tib.StackBase - 16;
@@ -1622,7 +1901,7 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, BOOL suspend, 
         fpu->MxCsr = 0x1f80;
         fpux_to_fpu( &i386_context->FloatSave, fpu );
     }
-    else if ((arm_context = get_cpu_area( IMAGE_FILE_MACHINE_ARMNT )))
+    else if ((arm_context = get_cpu_area( data, IMAGE_FILE_MACHINE_ARMNT )))
     {
         arm_context->ContextFlags = CONTEXT_ARM_ALL;
         arm_context->R0 = (ULONG_PTR)entry;
@@ -1632,7 +1911,7 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, BOOL suspend, 
         if (arm_context->Pc & 1) arm_context->Cpsr |= 0x20; /* thumb mode */
     }
 
-    if (suspend)
+    if (data->suspend)
     {
         context.ContextFlags |= CONTEXT_EXCEPTION_REPORTING | CONTEXT_EXCEPTION_ACTIVE;
         wait_suspend( &context );
@@ -1680,10 +1959,10 @@ __ASM_GLOBAL_FUNC( signal_start_thread,
                    __ASM_CFI(".cfi_rel_offset 28,0x58\n\t")
                    "add x5, x29, #0xc0\n\t"     /* syscall_cfa */
                    /* set syscall frame */
-                   "ldr x4, [x3, #0x378]\n\t"   /* thread_data->syscall_frame */
+                   "ldr x4, [x2, #0x378]\n\t"   /* thread_data->syscall_frame */
                    "cbnz x4, 1f\n\t"
                    "sub x4, sp, #0x330\n\t"     /* sizeof(struct syscall_frame) */
-                   "str x4, [x3, #0x378]\n\t"   /* thread_data->syscall_frame */
+                   "str x4, [x2, #0x378]\n\t"   /* thread_data->syscall_frame */
                    "1:\tstr wzr, [x4, #0x10c]\n\t" /* frame->restore_flags */
                    "stp xzr, x5, [x4, #0x110]\n\t" /* frame->prev_frame,syscall_cfa */
                    /* switch to kernel stack */
@@ -1747,10 +2026,29 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    __ASM_CFI(".cfi_offset 28, -0x68\n\t")
                    __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_kernel_stack") ":\n\t"
                    "mov x22, sp\n\t"
+<<<<<<< HEAD
+                   "mov x24, x18\n\t"
                    __ASM_CFI_CFA_IS_AT2(x22, 0x98, 0x02) /* frame->syscall_cfa */
+#ifdef __APPLE__
+                   "stp x0, x1, [sp, #-0x50]!\n\t"
+                   "stp x2, x3, [sp, #0x10]\n\t"
+                   "stp x4, x5, [sp, #0x20]\n\t"
+                   "stp x6, x7, [sp, #0x30]\n\t"
+                   "str x8,     [sp, #0x40]\n\t"
+                   "mov x0, xzr\n\t"
+                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "ldp x2, x3, [sp, #0x10]\n\t"
+                   "ldp x4, x5, [sp, #0x20]\n\t"
+                   "ldp x6, x7, [sp, #0x30]\n\t"
+                   "ldr x8,     [sp, #0x40]\n\t"
+                   "ldp x0, x1, [sp], #0x50\n\t"
+#endif
+=======
+                   __ASM_CFI_CFA_IS_AT2(x22, 0x98, 0x02) /* frame->syscall_cfa */
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
                    "and x20, x8, #0xfff\n\t"    /* syscall number */
                    "ubfx x21, x8, #12, #2\n\t"  /* syscall table number */
-                   "ldr x16, [x18, #0x370]\n\t" /* thread_data->syscall_table */
+                   "ldr x16, [x24, #0x370]\n\t" /* thread_data->syscall_table */
                    "add x21, x16, x21, lsl #5\n\t"
                    "ldr x16, [x21, #16]\n\t"    /* table->ServiceLimit */
                    "cmp x20, x16\n\t"
@@ -1768,12 +2066,18 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "cbnz x9, 1b\n"
                    "2:\tldr x16, [x21]\n\t"     /* table->ServiceTable */
                    "ldr x23, [x16, x20, lsl 3]\n\t"
-                   "ldr w11, [x18, #0x380]\n\t" /* thread_data->syscall_trace */
+                   "ldr w11, [x24, #0x380]\n\t" /* thread_data->syscall_trace */
                    "cbnz x11, " __ASM_LOCAL_LABEL("trace_syscall") "\n\t"
                    "blr x23\n\t"
                    "mov sp, x22\n"
                    __ASM_CFI_CFA_IS_AT2(sp, 0x98, 0x02) /* frame->syscall_cfa */
                    __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_return") ":\n\t"
+#ifdef __APPLE__
+                   "mov x21, x0\n\t"
+                   "mov x0, #1\n\t"
+                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "mov x0, x21\n\t"
+#endif
                    "ldr w16, [sp, #0x10c]\n\t"  /* frame->restore_flags */
                    "tbz x16, #16, 1f\n\t"       /* RESTORE_FLAGS_EMULATION */
                    "bl " __ASM_NAME("syscall_dispatcher_return_slowpath") "\n"
@@ -1858,7 +2162,7 @@ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
                    "b " __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_return") )
 
 __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher_return,
-                   "ldr w11, [x18, #0x380]\n\t" /* thread_data->syscall_trace */
+                   "ldr w11, [x1, #0x380]\n\t" /* thread_data->syscall_trace */
                    "cbnz x11, " __ASM_LOCAL_LABEL("trace_syscall_ret") "\n\t"
                    "b " __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_return") )
 
@@ -1904,10 +2208,25 @@ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
                    __ASM_CFI_CFA_IS_AT2(x19, 0x98, 0x02) /* frame->syscall_cfa */
                    "ldr x16, [x0, x1, lsl 3]\n\t"
                    "mov x0, x2\n\t"             /* args */
+#ifdef __APPLE__
+                   "mov x20, x0\n\t"
+                   "mov x21, x16\n\t"
+                   "mov x0, xzr\n\t"
+                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "mov x16, x21\n\t"
+                   "mov x0,  x20\n\t"
+#endif
                    "blr x16\n\t"
                    "ldr w16, [sp, #0x10c]\n\t"  /* frame->restore_flags */
                    "cbnz w16, " __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_return") "\n\t"
                    __ASM_CFI_CFA_IS_AT2(sp, 0x98, 0x02) /* frame->syscall_cfa */
+#ifdef __APPLE__
+                   "mov x20, x0\n\t"
+                   "mov x0, #1\n\t"
+                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
+                   "mov x0,  x20\n\t"
+                   "ldp x20, x21, [sp, #0xa0]\n\t"
+#endif
                    "ldp x18, x19, [sp, #0x90]\n\t"
                    "ldp x16, x17, [sp, #0xf8]\n\t"
                    /* switch to user stack */
@@ -1925,4 +2244,10 @@ __ASM_GLOBAL_POINTER( __ASM_NAME("__wine_unix_call_dispatcher_kernel_stack_ptr")
 __ASM_GLOBAL_POINTER( __ASM_NAME("__wine_unix_call_dispatcher_user_stack"),
                       __ASM_LOCAL_LABEL("__wine_unix_call_dispatcher_user_stack") )
 
+<<<<<<< HEAD
+__ASM_GLOBAL_POINTER( __ASM_NAME("call_user_mode_callback_user_stack_ptr"),
+                      __ASM_LOCAL_LABEL("call_user_mode_callback_user_stack") )
+
+=======
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 #endif  /* __aarch64__ */

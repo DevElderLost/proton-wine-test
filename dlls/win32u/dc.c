@@ -153,7 +153,11 @@ static void free_dc_attr( DC_ATTR *dc_attr )
  */
 static void set_initial_dc_state( DC *dc )
 {
+<<<<<<< HEAD
+    if (dc->dce && dc->dpi && dc->scale.num) dc->dirty = 1;
+=======
     if (dc->dce && dc->dpi_from && dc->dpi_to) dc->dirty = 1;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     dc->attr->wnd_org.x     = 0;
     dc->attr->wnd_org.y     = 0;
@@ -196,8 +200,14 @@ static void set_initial_dc_state( DC *dc )
     dc->xformWorld2Vport    = dc->xformWorld2Wnd;
     dc->xformVport2World    = dc->xformWorld2Wnd;
     dc->vport2WorldValid    = TRUE;
+<<<<<<< HEAD
+    dc->dpi                 = 0;
+    dc->scale.num           = 0;
+    dc->scale.den           = 0;
+=======
     dc->dpi_from            = 0;
     dc->dpi_to              = 0;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     reset_bounds( &dc->bounds );
 }
@@ -931,7 +941,7 @@ BOOL WINAPI NtGdiGetAndSetDCDword( HDC hdc, UINT method, DWORD value, DWORD *pre
 {
     PHYSDEV physdev;
     BOOL ret = TRUE;
-    DWORD prev;
+    DWORD prev = 0;
     DC *dc;
 
     if (!(dc = get_dc_ptr( hdc ))) return 0;
@@ -1305,7 +1315,11 @@ BOOL WINAPI NtGdiGetDeviceGammaRamp( HDC hdc, void *ptr )
         if (get_gdi_object_type( hdc ) != NTGDI_OBJ_MEMDC)
         {
             PHYSDEV physdev = GET_DC_PHYSDEV( dc, pGetDeviceGammaRamp );
+<<<<<<< HEAD
+            ret = emulate_modeset ? -1 : physdev->funcs->pGetDeviceGammaRamp( physdev, ptr );
+=======
             ret = physdev->funcs->pGetDeviceGammaRamp( physdev, ptr );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
             if (ret == -1) ret = get_global_gamma_ramp( ptr );
         }
         if (!ret) RtlSetLastWin32Error( ERROR_INVALID_PARAMETER );
@@ -1406,7 +1420,11 @@ BOOL WINAPI NtGdiSetDeviceGammaRamp( HDC hdc, void *ptr )
         if (get_gdi_object_type( hdc ) != NTGDI_OBJ_MEMDC)
         {
             PHYSDEV physdev = GET_DC_PHYSDEV( dc, pSetDeviceGammaRamp );
+<<<<<<< HEAD
+            if (check_gamma_ramps(ptr)) ret = emulate_modeset ? -1 : physdev->funcs->pSetDeviceGammaRamp( physdev, ptr );
+=======
             if (check_gamma_ramps(ptr)) ret = physdev->funcs->pSetDeviceGammaRamp( physdev, ptr );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
             if (ret == -1) ret = set_global_gamma_ramp( ptr );
         }
         if (!ret) RtlSetLastWin32Error( ERROR_INVALID_PARAMETER );

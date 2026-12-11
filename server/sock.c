@@ -96,7 +96,6 @@
 #endif
 
 #include "ntstatus.h"
-#define WIN32_NO_STATUS
 #include "windef.h"
 #include "winternl.h"
 #include "winerror.h"
@@ -288,6 +287,7 @@ struct sock
     }
     icmp_fixup_data[MAX_ICMP_HISTORY_LENGTH]; /* Sent ICMP packets history used to fixup reply id. */
     struct bound_addr  *bound_addr[2]; /* Links to the entries in bound addresses tree. */
+    unsigned int        ctrlrecv_options; /* control message receive SERVER_SOCKET_RECV_* options */
     unsigned int        icmp_fixup_data_len;  /* Sent ICMP packets history length. */
     unsigned int        rd_shutdown : 1; /* is the read end shut down? */
     unsigned int        wr_shutdown : 1; /* is the write end shut down? */
@@ -480,43 +480,25 @@ static void poll_socket( struct sock *poll_sock, struct async *async, int exclus
 
 static const struct object_ops sock_ops =
 {
-    sizeof(struct sock),          /* size */
-    &file_type,                   /* type */
-    sock_dump,                    /* dump */
-    NULL,                         /* add_queue */
-    NULL,                         /* remove_queue */
-    NULL,                         /* signaled */
-    NULL,                         /* satisfied */
-    no_signal,                    /* signal */
-    sock_get_fd,                  /* get_fd */
-    default_fd_get_sync,          /* get_sync */
-    default_map_access,           /* map_access */
-    default_get_sd,               /* get_sd */
-    default_set_sd,               /* set_sd */
-    no_get_full_name,             /* get_full_name */
-    no_lookup_name,               /* lookup_name */
-    no_link_name,                 /* link_name */
-    NULL,                         /* unlink_name */
-    no_open_file,                 /* open_file */
-    no_kernel_obj_list,           /* get_kernel_obj_list */
-    sock_close_handle,            /* close_handle */
-    sock_destroy                  /* destroy */
+    .size         = sizeof(struct sock),
+    .type         = &file_type,
+    .dump         = sock_dump,
+    .get_fd       = sock_get_fd,
+    .get_sync     = default_fd_get_sync,
+    .close_handle = sock_close_handle,
+    .destroy      = sock_destroy,
 };
 
 static const struct fd_ops sock_fd_ops =
 {
-    sock_get_poll_events,         /* get_poll_events */
-    sock_poll_event,              /* poll_event */
-    sock_get_fd_type,             /* get_fd_type */
-    no_fd_read,                   /* read */
-    no_fd_write,                  /* write */
-    no_fd_flush,                  /* flush */
-    default_fd_get_file_info,     /* get_file_info */
-    no_fd_get_volume_info,        /* get_volume_info */
-    sock_ioctl,                   /* ioctl */
-    sock_cancel_async,            /* cancel_async */
-    no_fd_queue_async,            /* queue_async */
-    sock_reselect_async           /* reselect_async */
+    .get_poll_events = sock_get_poll_events,
+    .poll_event      = sock_poll_event,
+    .get_fd_type     = sock_get_fd_type,
+    .get_file_info   = default_fd_get_file_info,
+    .set_file_info   = default_fd_set_file_info,
+    .ioctl           = sock_ioctl,
+    .cancel_async    = sock_cancel_async,
+    .reselect_async  = sock_reselect_async,
 };
 
 static int sockaddr_from_unix( const union unix_sockaddr *uaddr, struct WS_sockaddr *wsaddr, socklen_t wsaddrlen )
@@ -1819,6 +1801,7 @@ static struct sock *create_socket(void)
     sock->sndbuf = 0;
     sock->rcvtimeo = 0;
     sock->sndtimeo = 0;
+    sock->ctrlrecv_options = 0;
     sock->icmp_fixup_data_len = 0;
     sock->bound_addr[0] = sock->bound_addr[1] = NULL;
     init_async_queue( &sock->read_q );
@@ -2743,6 +2726,11 @@ static void sock_ioctl( struct fd *fd, ioctl_code_t code, struct async *async )
             set_error( STATUS_INVALID_ADDRESS );
             return;
         }
+        if (sock->state == SOCK_UNCONNECTED) /* clear events */
+        {
+            sock->pending_events &= ~AFD_POLL_CONNECT_ERR;
+            sock->reported_events &= ~AFD_POLL_CONNECT_ERR;
+        }
         if (unix_addr.addr.sa_family == AF_INET && !memcmp( &unix_addr.in.sin_addr, magic_loopback_addr, 4 ))
             unix_addr.in.sin_addr.s_addr = htonl( INADDR_LOOPBACK );
 
@@ -3001,7 +2989,7 @@ static void sock_ioctl( struct fd *fd, ioctl_code_t code, struct async *async )
     {
         const struct afd_message_select_params *params = get_req_data();
 
-        if (get_req_data_size() < sizeof(params))
+        if (get_req_data_size() < sizeof(*params))
         {
             set_error( STATUS_BUFFER_TOO_SMALL );
             return;
@@ -3570,6 +3558,106 @@ static void sock_ioctl( struct fd *fd, ioctl_code_t code, struct async *async )
         return;
     }
 
+#ifdef IP_RECVTOS
+    case IOCTL_AFD_WINE_GET_IP_RECVECN:
+    case IOCTL_AFD_WINE_GET_IP_RECVTOS:
+    {
+        unsigned int flag = (code == IOCTL_AFD_WINE_GET_IP_RECVECN ? SERVER_SOCKET_RECV_ECN : SERVER_SOCKET_RECV_TOS);
+        int value;
+        socklen_t len = sizeof(value);
+
+        if ((sock->type != WS_SOCK_DGRAM && sock->type != WS_SOCK_RAW) || sock->family != WS_AF_INET)
+        {
+            set_error( STATUS_INVALID_PARAMETER );
+            return;
+        }
+        if (get_reply_max_size() < len)
+        {
+            set_error( STATUS_BUFFER_TOO_SMALL );
+            return;
+        }
+        value = !!(sock->ctrlrecv_options & flag);
+        set_reply_data( &value, sizeof(value) );
+        return;
+    }
+
+    case IOCTL_AFD_WINE_SET_IP_RECVECN:
+    case IOCTL_AFD_WINE_SET_IP_RECVTOS:
+    {
+        unsigned int flag = (code == IOCTL_AFD_WINE_SET_IP_RECVECN ? SERVER_SOCKET_RECV_ECN : SERVER_SOCKET_RECV_TOS);
+        int value;
+
+        if (sock->type != WS_SOCK_DGRAM && sock->type != WS_SOCK_RAW)
+        {
+            set_error( STATUS_INVALID_PARAMETER );
+            return;
+        }
+        if (get_req_data_size() < sizeof(value))
+        {
+            set_error( STATUS_BUFFER_TOO_SMALL );
+            return;
+        }
+        value = *(int *)get_req_data();
+        if (setsockopt( unix_fd, IPPROTO_IP, IP_RECVTOS, &value, sizeof(value) )) set_error( sock_get_ntstatus( errno ));
+        else
+        {
+            if (value) sock->ctrlrecv_options |= flag;
+            else       sock->ctrlrecv_options &= ~flag;
+        }
+        return;
+    }
+#endif
+
+#ifdef IPV6_RECVTCLASS
+    case IOCTL_AFD_WINE_GET_IPV6_RECVECN:
+    case IOCTL_AFD_WINE_GET_IPV6_RECVTCLASS:
+    {
+        unsigned int flag = (code == IOCTL_AFD_WINE_GET_IPV6_RECVECN ? SERVER_SOCKET_RECV_ECN : SERVER_SOCKET_RECV_TCLASS);
+        int value;
+        socklen_t len = sizeof(value);
+
+        if ((sock->type != WS_SOCK_DGRAM && sock->type != WS_SOCK_RAW) || sock->family != WS_AF_INET6)
+        {
+            set_error( STATUS_INVALID_PARAMETER );
+            return;
+        }
+        if (get_reply_max_size() < len)
+        {
+            set_error( STATUS_BUFFER_TOO_SMALL );
+            return;
+        }
+        value = !!(sock->ctrlrecv_options & flag);
+        set_reply_data( &value, sizeof(value) );
+        return;
+    }
+
+    case IOCTL_AFD_WINE_SET_IPV6_RECVECN:
+    case IOCTL_AFD_WINE_SET_IPV6_RECVTCLASS:
+    {
+        unsigned int flag = (code == IOCTL_AFD_WINE_SET_IPV6_RECVECN ? SERVER_SOCKET_RECV_ECN : SERVER_SOCKET_RECV_TCLASS);
+        int value;
+
+        if (sock->type != WS_SOCK_DGRAM && sock->type != WS_SOCK_RAW)
+        {
+            set_error( STATUS_INVALID_PARAMETER );
+            return;
+        }
+        if (get_req_data_size() < sizeof(value))
+        {
+            set_error( STATUS_BUFFER_TOO_SMALL );
+            return;
+        }
+        value = *(int *)get_req_data();
+        if (setsockopt( unix_fd, IPPROTO_IPV6, IPV6_RECVTCLASS, &value, sizeof(value) )) set_error( sock_get_ntstatus( errno ));
+        else
+        {
+            if (value) sock->ctrlrecv_options |= flag;
+            else       sock->ctrlrecv_options &= ~flag;
+        }
+        return;
+    }
+#endif
+
     default:
         set_error( STATUS_NOT_SUPPORTED );
         return;
@@ -3704,43 +3792,17 @@ struct ifchange
 
 static const struct object_ops ifchange_ops =
 {
-    sizeof(struct ifchange), /* size */
-    &no_type,                /* type */
-    ifchange_dump,           /* dump */
-    no_add_queue,            /* add_queue */
-    NULL,                    /* remove_queue */
-    NULL,                    /* signaled */
-    no_satisfied,            /* satisfied */
-    no_signal,               /* signal */
-    ifchange_get_fd,         /* get_fd */
-    default_get_sync,        /* get_sync */
-    default_map_access,      /* map_access */
-    default_get_sd,          /* get_sd */
-    default_set_sd,          /* set_sd */
-    no_get_full_name,        /* get_full_name */
-    no_lookup_name,          /* lookup_name */
-    no_link_name,            /* link_name */
-    NULL,                    /* unlink_name */
-    no_open_file,            /* open_file */
-    no_kernel_obj_list,      /* get_kernel_obj_list */
-    no_close_handle,         /* close_handle */
-    ifchange_destroy         /* destroy */
+    .size    = sizeof(struct ifchange),
+    .type    = &no_type,
+    .dump    = ifchange_dump,
+    .get_fd  = ifchange_get_fd,
+    .destroy = ifchange_destroy,
 };
 
 static const struct fd_ops ifchange_fd_ops =
 {
-    ifchange_get_poll_events, /* get_poll_events */
-    ifchange_poll_event,      /* poll_event */
-    NULL,                     /* get_fd_type */
-    no_fd_read,               /* read */
-    no_fd_write,              /* write */
-    no_fd_flush,              /* flush */
-    no_fd_get_file_info,      /* get_file_info */
-    no_fd_get_volume_info,    /* get_volume_info */
-    no_fd_ioctl,              /* ioctl */
-    NULL,                     /* cancel_async */
-    NULL,                     /* queue_async */
-    NULL                      /* reselect_async */
+    .get_poll_events = ifchange_get_poll_events,
+    .poll_event      = ifchange_poll_event,
 };
 
 static void ifchange_dump( struct object *obj, int verbose )
@@ -3926,27 +3988,11 @@ static struct object *socket_device_open_file( struct object *obj, unsigned int 
 
 static const struct object_ops socket_device_ops =
 {
-    sizeof(struct object),      /* size */
-    &device_type,               /* type */
-    socket_device_dump,         /* dump */
-    no_add_queue,               /* add_queue */
-    NULL,                       /* remove_queue */
-    NULL,                       /* signaled */
-    no_satisfied,               /* satisfied */
-    no_signal,                  /* signal */
-    no_get_fd,                  /* get_fd */
-    default_get_sync,           /* get_sync */
-    default_map_access,         /* map_access */
-    default_get_sd,             /* get_sd */
-    default_set_sd,             /* set_sd */
-    default_get_full_name,      /* get_full_name */
-    socket_device_lookup_name,  /* lookup_name */
-    directory_link_name,        /* link_name */
-    default_unlink_name,        /* unlink_name */
-    socket_device_open_file,    /* open_file */
-    no_kernel_obj_list,         /* get_kernel_obj_list */
-    no_close_handle,            /* close_handle */
-    no_destroy                  /* destroy */
+    .size        = sizeof(struct object),
+    .type        = &device_type,
+    .dump        = socket_device_dump,
+    .lookup_name = socket_device_lookup_name,
+    .open_file   = socket_device_open_file,
 };
 
 static void socket_device_dump( struct object *obj, int verbose )
@@ -3975,10 +4021,13 @@ static struct object *socket_device_open_file( struct object *obj, unsigned int 
     return &sock->obj;
 }
 
-struct object *create_socket_device( struct object *root, const struct unicode_str *name,
+struct object *create_socket_device( struct object *root, struct unicode_str name,
                                      unsigned int attr, const struct security_descriptor *sd )
 {
-    return create_named_object( root, &socket_device_ops, name, attr, sd );
+    struct object_params params = { .ops = &socket_device_ops, .root = root,
+                                    .name = name, .attr = attr, .sd = sd };
+
+    return create_named_object( &params );
 }
 
 DECL_HANDLER(recv_socket)
@@ -4028,7 +4077,7 @@ DECL_HANDLER(recv_socket)
     sock->pending_events &= ~(req->oob ? AFD_POLL_OOB : AFD_POLL_READ);
     sock->reported_events &= ~(req->oob ? AFD_POLL_OOB : AFD_POLL_READ);
 
-    if ((async = create_request_async( fd, get_fd_comp_flags( fd ), &req->async, 0 )))
+    if ((async = create_request_async( fd, &req->async, 0 )))
     {
         set_error( status );
 
@@ -4044,6 +4093,7 @@ DECL_HANDLER(recv_socket)
         reply->wait = async_handoff( async, NULL, 0 );
         reply->options = get_fd_options( fd );
         reply->nonblocking = sock->nonblocking;
+        reply->ctrlrecv_options = sock->ctrlrecv_options;
         release_object( async );
     }
     release_object( sock );
@@ -4138,8 +4188,7 @@ DECL_HANDLER(send_socket)
     if (status == STATUS_PENDING && !force_async && sock->nonblocking)
         status = STATUS_DEVICE_NOT_READY;
 
-    if ((async = create_request_async( fd, get_fd_comp_flags( fd ), &req->async,
-                                       req->flags & SERVER_SOCKET_IO_SYSTEM )))
+    if ((async = create_request_async( fd, &req->async, req->flags & SERVER_SOCKET_IO_SYSTEM )))
     {
         struct send_req *send_req;
         struct iosb *iosb = async_get_iosb( async );

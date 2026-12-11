@@ -92,6 +92,15 @@ static void Enumerator_destructor(jsdisp_t *dispex)
 static HRESULT Enumerator_gc_traverse(struct gc_ctx *gc_ctx, enum gc_traverse_op op, jsdisp_t *dispex)
 {
     EnumeratorInstance *This = enumerator_from_jsdisp(dispex);
+<<<<<<< HEAD
+    HRESULT hres;
+
+    hres = gc_process_linked_raw_obj(gc_ctx, op, (IUnknown**)&This->enumvar);
+    if(FAILED(hres))
+        return hres;
+
+    return gc_process_linked_val(gc_ctx, op, &This->item);
+=======
 
     if(op == GC_TRAVERSE_UNLINK) {
         IEnumVARIANT *enumvar = This->enumvar;
@@ -110,6 +119,7 @@ static void Enumerator_cc_traverse(jsdisp_t *dispex, nsCycleCollectionTraversalC
         cc_api.note_edge((IUnknown*)This->enumvar, "enumvar", cb);
     if(is_object_instance(This->item))
         cc_api.note_edge(get_edge_obj(get_object(This->item)), "item", cb);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 static HRESULT Enumerator_atEnd(script_ctx_t *ctx, jsval_t vthis, WORD flags, unsigned argc, jsval_t *argv,

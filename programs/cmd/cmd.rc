@@ -408,5 +408,11 @@ Enter HELP <command> for further information on any of the above commands.\n"
   WCMD_ENDOFFILE, "End of file"
   WCMD_NUMCOPIED, "%t%1!u! file(s) copied\n"
   WCMD_NOCOPYTOSELF, "File cannot be copied onto itself.\n"
+<<<<<<< HEAD
+  WCMD_INVALID_DIRECTORY, "Path %1 isn't a valid directory.\n"
+  WCMD_NO_CURRENT_DIRECTORY, "Can't resolve current directory.\n"
+  WCMD_NO_DRIVE, "The specified drive doesn't exist.\n"
+=======
   WCMD_STRING_UNIXFAIL, "Could not translate the specified Unix filename to a DOS filename.\n"
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }

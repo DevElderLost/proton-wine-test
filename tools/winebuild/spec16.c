@@ -413,9 +413,9 @@ static void output_call16_function( ORDDEF *odp )
         case ARG_INT128:
             if (odp->type != TYPE_PASCAL) pos -= 4;
             output( "\tmovzwl %d(%%ecx),%%edx\n", pos + 2 ); /* sel */
-            output( "\tshr $3,%%edx\n" );
+            output( "\tandl $0xfff8,%%edx\n" );
             output( "\tmovzwl %d(%%ecx),%%eax\n", pos ); /* offset */
-            output( "\taddl (%%esi,%%edx,4),%%eax\n" );
+            output( "\taddl (%%esi,%%edx),%%eax\n" );
             output( "\tpushl %%eax\n" );
             if (odp->type == TYPE_PASCAL) pos += 4;
             break;
@@ -790,6 +790,7 @@ void output_spec16_file( DLLSPEC *spec16 )
     output_stubs( spec16 );
     output_exports( spec32 );
     output_imports( spec16 );
+    output_crt_sections();
     if (!strcmp( spec16->dll_name, "kernel" )) output_asm_relays16();
     if (needs_get_pc_thunk) output_get_pc_thunk();
     if (spec16->main_module)

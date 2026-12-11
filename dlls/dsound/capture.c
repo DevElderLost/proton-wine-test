@@ -454,11 +454,19 @@ static HRESULT WINAPI IDirectSoundCaptureBufferImpl_Lock(IDirectSoundCaptureBuff
         if ( dwReadCusor >= This->device->buflen || !dwReadBytes || dwReadBytes > This->device->buflen) {
             *lpdwAudioBytes1 = 0;
             *lplpvAudioPtr1 = NULL;
+<<<<<<< HEAD
+            if (lplpvAudioPtr2)
+                *lplpvAudioPtr2 = NULL;
+            if (lpdwAudioBytes2)
+                *lpdwAudioBytes2 = 0;
+            hres = DSERR_INVALIDPARAM;
+=======
 	    if (lplpvAudioPtr2)
             *lplpvAudioPtr2 = NULL;
 	    if (lpdwAudioBytes2)
 		*lpdwAudioBytes2 = 0;
 	    hres = DSERR_INVALIDPARAM;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         } else {
             *lplpvAudioPtr1 = This->device->buffer + dwReadCusor;
             *lpdwAudioBytes1 = min(dwReadBytes, This->device->buflen - dwReadCusor);

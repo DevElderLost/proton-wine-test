@@ -91,8 +91,13 @@ typedef struct tagDC
     XFORM         xformVport2World;  /* Inverse of the above transformation */
     BOOL          vport2WorldValid;  /* Is xformVport2World valid? */
     RECT          bounds;            /* Current bounding rect */
+<<<<<<< HEAD
+    UINT          dpi;               /* DPI of the underlying window, if any */
+    struct ratio  scale;             /* target window monitor scale, if any */
+=======
     UINT          dpi_from;
     UINT          dpi_to;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 } DC;
 
 /* dce flags */
@@ -167,7 +172,11 @@ extern void free_brush_pattern( struct brush_pattern *pattern );
 extern BOOL clip_device_rect( DC *dc, RECT *dst, const RECT *src );
 extern BOOL clip_visrect( DC *dc, RECT *dst, const RECT *src );
 extern void set_visible_region( HDC hdc, HRGN hrgn, const RECT *vis_rect, const RECT *device_rect,
+<<<<<<< HEAD
+                                struct window_surface *surface, UINT dpi_from, struct ratio dpi_to );
+=======
                                 struct window_surface *surface, UINT dpi_from, UINT dpi_to );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 extern void update_dc_clipping( DC * dc );
 
 /* Return the total DC region (if any) */

@@ -28,7 +28,6 @@
 #include <assert.h>
 
 #include "ntstatus.h"
-#define WIN32_NO_STATUS
 #include "ntgdi_private.h"
 #include "ntuser_private.h"
 #include "winreg.h"
@@ -166,10 +165,15 @@ static INT64 last_query_display_time;
 static UINT64 monitor_update_serial;
 static pthread_mutex_t display_lock = PTHREAD_MUTEX_INITIALIZER;
 
+<<<<<<< HEAD
+BOOL emulate_modeset = FALSE;
+=======
 static BOOL emulate_modelist = TRUE;
 static BOOL emulate_modeset = TRUE;
 static UINT limit_resolutions = 0;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 BOOL decorated_mode = TRUE;
+BOOL use_egl = TRUE;
 UINT64 thunk_lock_callback = 0;
 
 #define VIRTUAL_HMONITOR ((HMONITOR)(UINT_PTR)(0x10000 + 1))
@@ -295,7 +299,7 @@ union sysparam_all_entry
     struct sysparam_pref_entry   pref;
 };
 
-static UINT system_dpi;
+UINT system_dpi;
 static RECT work_area;
 static DWORD process_layout = ~0u;
 
@@ -305,6 +309,34 @@ static pthread_mutex_t display_dc_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t user_mutex;
 static unsigned int user_lock_thread, user_lock_rec;
 
+<<<<<<< HEAD
+static UINT gcd( UINT a, UINT b )
+{
+    UINT r;
+
+    for (;;)
+    {
+        if (!a) return b;
+        if (!b) return a;
+        r = a % b;
+        a = b;
+        b = r;
+    }
+}
+
+static struct ratio make_ratio( UINT num, UINT den )
+{
+    UINT d = gcd( num, den );
+    struct ratio r = { num / d, den / d };
+    return r;
+}
+
+static struct ratio min_ratio( struct ratio x, struct ratio y )
+{
+    return x.num * y.den <= y.num * x.den ? x : y;
+}
+
+=======
 #define GAMMA_RAMP_SIZE 256
 
 static WORD gamma_ramp_i[GAMMA_RAMP_SIZE * 3];
@@ -366,6 +398,7 @@ static void init_default_gamma_ramp(void)
     }
 }
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 void user_lock(void)
 {
     pthread_mutex_lock( &user_mutex );
@@ -396,7 +429,7 @@ static HANDLE get_display_device_init_mutex( void )
     HANDLE mutex;
 
     snprintf( buffer, ARRAY_SIZE(buffer), "\\Sessions\\%u\\BaseNamedObjects\\display_device_init",
-              NtCurrentTeb()->Peb->SessionId );
+              RtlGetCurrentPeb()->SessionId );
     name.MaximumLength = asciiz_to_unicode( bufferW, buffer );
     name.Length = name.MaximumLength - sizeof(WCHAR);
 
@@ -473,11 +506,11 @@ static void get_monitor_info_from_edid( struct edid_monitor_info *info, const un
     for (i = 0; i < 3; ++i)
     {
         d = w & 0x1f;
-        if (!d || d - 1 > 'Z' - 'A') return;
+        if (!d || d - 1 > 'Z' - 'A') goto skip_id;
         info->monitor_id_string[2 - i] = 'A' + d - 1;
         w >>= 5;
     }
-    if (w) return;
+    if (w) goto skip_id;
     w = edid[10] | (edid[11] << 8); /* Product code, little endian. */
     info->manufacturer = *(unsigned short *)(edid + 8);
     info->product_code = w;
@@ -485,6 +518,7 @@ static void get_monitor_info_from_edid( struct edid_monitor_info *info, const un
     info->flags = MONITOR_INFO_HAS_MONITOR_ID;
     TRACE( "Monitor id %s.\n", info->monitor_id_string );
 
+skip_id:
     for (i = 0; i < 4; ++i)
     {
         if (edid[54 + i * 18] || edid[54 + i * 18 + 1])
@@ -961,7 +995,7 @@ static void prepare_devices(void)
         {
             if (!(device_key = reg_open_key( subkey, key->Name, key->NameLength ))) continue;
             size = query_reg_ascii_value( device_key, "ClassGUID", value, sizeof(buffer) );
-            if (size != sizeof(guid_devclass_displayW) || wcscmp( value_str, guid_devclass_displayW ))
+            if (size != sizeof(guid_devclass_displayW) || wcsicmp( value_str, guid_devclass_displayW ))
             {
                 NtClose( device_key );
                 continue;
@@ -1011,7 +1045,7 @@ static void cleanup_devices(void)
             bufferW[key->NameLength / sizeof(WCHAR)] = 0;
 
             size = query_reg_ascii_value( device_key, "ClassGUID", value, sizeof(buffer) );
-            if (size != sizeof(guid_devclass_displayW) || wcscmp( value_str, guid_devclass_displayW ))
+            if (size != sizeof(guid_devclass_displayW) || wcsicmp( value_str, guid_devclass_displayW ))
             {
                 NtClose( device_key );
                 continue;
@@ -1520,6 +1554,7 @@ const char *gpu_device_name( UINT16 vendor, UINT16 device, const char *default_n
     case MAKELONG(0x8086, 0x193d): return "Intel(R) Iris(TM) Pro Graphics P580";
     case MAKELONG(0x8086, 0x87c0): return "Intel(R) UHD Graphics 617";
     case MAKELONG(0x8086, 0x3ea0): return "Intel(R) UHD Graphics 620";
+    case MAKELONG(0x8086, 0x5917): return "Intel(R) UHD Graphics 620";
     case MAKELONG(0x8086, 0x591e): return "Intel(R) HD Graphics 615";
     case MAKELONG(0x8086, 0x5916): return "Intel(R) HD Graphics 620";
     case MAKELONG(0x8086, 0x5912): return "Intel(R) HD Graphics 630";
@@ -1686,6 +1721,12 @@ static BOOL write_gpu_to_registry( const struct gpu *gpu, const struct pci_id *p
     set_reg_value( hkey, memory_sizeW, REG_DWORD, &value, sizeof(value) );
 
     set_reg_ascii_value( hkey, "DriverVersion", driver_vendor_to_version( pci->vendor ) );
+    if (pci->vendor == 0x1002 /* AMD */)
+    {
+        set_reg_ascii_value( hkey, "RadeonSoftwareEdition", "AMD Software: Adrenalin Edition" );
+        /* some version in the future */
+        set_reg_ascii_value( hkey, "RadeonSoftwareVersion", "28.10.10" );
+    }
     NtClose( hkey );
 
 
@@ -1709,11 +1750,19 @@ static BOOL write_gpu_to_registry( const struct gpu *gpu, const struct pci_id *p
             DWORD val;
 
             asciiz_to_unicode( bufferW, "DeviceId" );
+<<<<<<< HEAD
+            value = pci->device;
+            set_reg_value( hkey, bufferW, REG_DWORD, &value, sizeof(value) );
+            asciiz_to_unicode( bufferW, "VendorId" );
+            value = pci->vendor;
+            set_reg_value( hkey, bufferW, REG_DWORD, &value, sizeof(value) );
+=======
             val = pci->device;
             set_reg_value( hkey, bufferW, REG_DWORD, &val, sizeof(val) );
             asciiz_to_unicode( bufferW, "VendorId" );
             val = pci->vendor;
             set_reg_value( hkey, bufferW, REG_DWORD, &val, sizeof(val) );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         }
         NtClose( hkey );
     }
@@ -1742,6 +1791,8 @@ static struct gpu_info *find_gpu_info_from_pci_id( const struct list *infos, con
     return NULL;
 }
 
+<<<<<<< HEAD
+=======
 void fixup_device_id( const struct pci_id **pci_id )
 {
     static struct pci_id fake_id;
@@ -1774,6 +1825,7 @@ void fixup_device_id( const struct pci_id **pci_id )
     }
 }
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 static struct gpu_info *find_gpu_info( const struct list *infos, const GUID *uuid, const struct pci_id *pci_id )
 {
     struct gpu_info *info;
@@ -1840,7 +1892,10 @@ static void add_gpu( const char *name, const struct pci_id *pci_id, const GUID *
 
     if (!pci_id->vendor && !pci_id->device && vulkan_gpu) pci_id = &vulkan_gpu->pci_id;
     if (!pci_id->vendor && !pci_id->device && opengl_gpu) pci_id = &opengl_gpu->pci_id;
+<<<<<<< HEAD
+=======
     fixup_device_id( &pci_id );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     name = gpu_device_name( pci_id->vendor, pci_id->device, name );
     if (!strcmp( name, "Wine Adapter" ) && vulkan_gpu) name = vulkan_gpu->name;
@@ -2128,7 +2183,7 @@ static UINT add_screen_size( SIZE *sizes, UINT count, SIZE size )
     while (i < count && memcmp( sizes + i, &size, sizeof(size) )) i++;
     if (i < count) return 0;
 
-    TRACE( "adding size %s\n", wine_dbgstr_point((POINT *)&size) );
+    TRACE( "adding size %s\n", debugstr_size( &size ) );
     sizes[i] = size;
     return 1;
 }
@@ -2405,15 +2460,21 @@ static void free_gpu_infos( struct list *infos )
 
 static void release_display_manager_ctx( struct device_manager_ctx *ctx )
 {
+    if (!list_empty( &sources )) last_query_display_time = 0;
+    if (ctx->gpu_count) cleanup_devices();
+
     if (ctx->mutex)
     {
         release_display_device_init_mutex( ctx->mutex );
         ctx->mutex = 0;
     }
 
+<<<<<<< HEAD
+=======
     if (!list_empty( &sources )) last_query_display_time = 0;
     if (ctx->gpu_count) cleanup_devices();
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     free_gpu_infos( &ctx->vulkan_gpus );
     free_gpu_infos( &ctx->opengl_gpus );
 }
@@ -2438,12 +2499,9 @@ static BOOL is_monitor_primary( struct monitor *monitor )
 }
 
 /* display_lock must be held */
-static void monitor_virt_to_raw_ratio( struct monitor *monitor, UINT *num, UINT *den )
+static void source_virt_to_raw_ratio( struct source *source, UINT *num, UINT *den )
 {
-    struct source *source = monitor->source;
-
     *num = *den = 1;
-    if (!source) return;
 
     if (source->physical.dmPelsWidth * source->current.dmPelsHeight <=
         source->physical.dmPelsHeight * source->current.dmPelsWidth)
@@ -2473,14 +2531,30 @@ static UINT gcd( UINT a, UINT b )
 }
 
 /* display_lock must be held */
-static UINT monitor_get_dpi( struct monitor *monitor, MONITOR_DPI_TYPE type, UINT *dpi_x, UINT *dpi_y )
+static UINT monitor_get_dpi( struct monitor *monitor, struct ratio *scale_x, struct ratio *scale_y )
 {
+    struct ratio x = {1, 1}, y = {1, 1};
     struct source *source = monitor->source;
+<<<<<<< HEAD
+    UINT dpi;
+=======
     UINT dpi, dpi_ret;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     if (!source || !(dpi = source->dpi)) dpi = system_dpi;
-    if (source && type != MDT_EFFECTIVE_DPI)
+    if (source && (source->state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP))
     {
+<<<<<<< HEAD
+        x.num = source->physical.dmPelsWidth;
+        x.den = source->current.dmPelsWidth;
+        y.num = source->physical.dmPelsHeight;
+        y.den = source->current.dmPelsHeight;
+    }
+
+    *scale_x = make_ratio( dpi * x.num, x.den );
+    *scale_y = make_ratio( dpi * y.num, y.den );
+    return dpi;
+=======
         UINT num, den, d;
 
         num = source->physical.dmPelsWidth;
@@ -2509,25 +2583,34 @@ static UINT monitor_get_dpi( struct monitor *monitor, MONITOR_DPI_TYPE type, UIN
     else dpi_ret = *dpi_x = *dpi_y = dpi;
 
     return dpi_ret;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 /* display_lock must be held */
-static RECT map_monitor_rect( struct monitor *monitor, RECT rect, UINT dpi_from, MONITOR_DPI_TYPE type_from,
-                              UINT dpi_to, MONITOR_DPI_TYPE type_to )
+static RECT map_monitor_rect_raw_to_virt( struct monitor *monitor, RECT rect, UINT dpi_to )
 {
-    UINT x, y;
+    struct ratio x, y;
+    struct source *source = monitor->source;
+    UINT dpi = monitor_get_dpi( monitor, &x, &y );
 
-    assert( type_from != type_to );
+    if (!dpi_to) dpi_to = dpi;
 
-    if (monitor->source)
+    if (source && (source->state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP))
     {
         double points[4] = {rect.left, rect.top, rect.right, rect.bottom}, from[2], to[2];
         DEVMODEW current_mode = {.dmSize = sizeof(DEVMODEW)}, physical_mode;
-        UINT num, den, dpi;
+        UINT num, den;
 
-        source_get_current_settings( monitor->source, &current_mode );
-        physical_mode = monitor->source->physical;
+        source_get_current_settings( source, &current_mode );
+        physical_mode = source->physical;
 
+<<<<<<< HEAD
+        source_virt_to_raw_ratio( source, &den, &num );
+        from[0] = physical_mode.dmPosition.x + physical_mode.dmPelsWidth / 2.0;
+        from[1] = physical_mode.dmPosition.y + physical_mode.dmPelsHeight / 2.0;
+        to[0] = current_mode.dmPosition.x + current_mode.dmPelsWidth / 2.0;
+        to[1] = current_mode.dmPosition.y + current_mode.dmPelsHeight / 2.0;
+=======
         dpi = monitor_get_dpi( monitor, MDT_DEFAULT, &x, &y );
         if (!dpi_from) dpi_from = dpi;
         if (!dpi_to) dpi_to = dpi;
@@ -2548,10 +2631,10 @@ static RECT map_monitor_rect( struct monitor *monitor, RECT rect, UINT dpi_from,
             to[0] = physical_mode.dmPosition.x + physical_mode.dmPelsWidth / 2.0;
             to[1] = physical_mode.dmPosition.y + physical_mode.dmPelsHeight / 2.0;
         }
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
         for (int i = 0; i < ARRAY_SIZE(points); i++)
         {
-            points[i] *= (double)dpi / dpi_from;
             points[i] -= from[i & 1];
             points[i] *= (double)num / den;
             points[i] += to[i & 1];
@@ -2564,9 +2647,50 @@ static RECT map_monitor_rect( struct monitor *monitor, RECT rect, UINT dpi_from,
         return rect;
     }
 
-    if (!dpi_from) dpi_from = monitor_get_dpi( monitor, type_from, &x, &y );
-    if (!dpi_to) dpi_to = monitor_get_dpi( monitor, type_to, &x, &y );
-    return map_dpi_rect( rect, dpi_from, dpi_to );
+    /* if the monitor has no source or is detached, its scale is dpi:1 */
+    return map_dpi_rect( rect, dpi, dpi_to );
+}
+
+/* display_lock must be held */
+static RECT map_monitor_rect_virt_to_raw( struct monitor *monitor, RECT rect, UINT dpi_from )
+{
+    struct ratio x, y;
+    struct source *source = monitor->source;
+    UINT dpi = monitor_get_dpi( monitor, &x, &y );
+
+    if (!dpi_from) dpi_from = dpi;
+
+    if (source && (source->state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP))
+    {
+        double points[4] = {rect.left, rect.top, rect.right, rect.bottom}, from[2], to[2];
+        DEVMODEW current_mode = {.dmSize = sizeof(DEVMODEW)}, physical_mode;
+        UINT num, den;
+
+        source_get_current_settings( source, &current_mode );
+        physical_mode = source->physical;
+
+        source_virt_to_raw_ratio( source, &num, &den );
+        from[0] = current_mode.dmPosition.x + current_mode.dmPelsWidth / 2.0;
+        from[1] = current_mode.dmPosition.y + current_mode.dmPelsHeight / 2.0;
+        to[0] = physical_mode.dmPosition.x + physical_mode.dmPelsWidth / 2.0;
+        to[1] = physical_mode.dmPosition.y + physical_mode.dmPelsHeight / 2.0;
+
+        for (int i = 0; i < ARRAY_SIZE(points); i++)
+        {
+            points[i] *= (double)dpi / dpi_from;
+            points[i] -= from[i & 1];
+            points[i] *= (double)num / den;
+            points[i] += to[i & 1];
+            points[i] = roundf( points[i] );
+            points[i] = min( INT_MAX, max( INT_MIN, (INT64)points[i] ));
+        }
+
+        SetRect( &rect, points[0], points[1], points[2], points[3] );
+        return rect;
+    }
+
+    /* if the monitor has no source or is detached, its scale is dpi:1 */
+    return map_dpi_rect( rect, dpi_from, dpi );
 }
 
 /* display_lock must be held */
@@ -2574,9 +2698,10 @@ static RECT monitor_get_rect( struct monitor *monitor, UINT dpi, MONITOR_DPI_TYP
 {
     DEVMODEW current_mode = {.dmSize = sizeof(DEVMODEW)};
     RECT rect = {0, 0, 1024, 768};
+    struct ratio x, y;
     struct source *source;
-    UINT dpi_from, x, y;
-    DEVMODEW *mode;
+    UINT dpi_from = monitor_get_dpi( monitor, &x, &y );
+    struct ratio scale = min_ratio( x, y );
 
     /* services do not have any adapters, only a virtual monitor */
     if (!(source = monitor->source)) return rect;
@@ -2585,20 +2710,25 @@ static RECT monitor_get_rect( struct monitor *monitor, UINT dpi, MONITOR_DPI_TYP
     if (!(source->state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)) return rect;
     source_get_current_settings( source, &current_mode );
 
-    mode = type != MDT_EFFECTIVE_DPI ? &source->physical : &current_mode;
-    SetRect( &rect, mode->dmPosition.x, mode->dmPosition.y,
-             mode->dmPosition.x + mode->dmPelsWidth,
-             mode->dmPosition.y + mode->dmPelsHeight );
+    if (type == MDT_EFFECTIVE_DPI)
+    {
+        SetRect( &rect, current_mode.dmPosition.x, current_mode.dmPosition.y,
+                 current_mode.dmPosition.x + current_mode.dmPelsWidth,
+                 current_mode.dmPosition.y + current_mode.dmPelsHeight );
+        return map_dpi_rect( rect, dpi_from, dpi );
+    }
 
-    dpi_from = monitor_get_dpi( monitor, type, &x, &y );
-    return map_dpi_rect( rect, dpi_from, dpi );
+    SetRect( &rect, source->physical.dmPosition.x, source->physical.dmPosition.y,
+             source->physical.dmPosition.x + source->physical.dmPelsWidth,
+             source->physical.dmPosition.y + source->physical.dmPelsHeight );
+    return map_dpi_rect( rect, scale.num, dpi * scale.den );
 }
 
 /* display_lock must be held */
 static void monitor_get_info( struct monitor *monitor, MONITORINFO *info, UINT dpi )
 {
     info->rcMonitor = monitor_get_rect( monitor, dpi, MDT_DEFAULT );
-    info->rcWork = map_monitor_rect( monitor, monitor->rc_work, 0, MDT_RAW_DPI, dpi, MDT_DEFAULT );
+    info->rcWork = map_monitor_rect_raw_to_virt( monitor, monitor->rc_work, dpi );
     intersect_rect( &info->rcWork, &info->rcWork, &info->rcMonitor );
     info->dwFlags = is_monitor_primary( monitor ) ? MONITORINFOF_PRIMARY : 0;
 
@@ -2616,19 +2746,24 @@ static void set_winstation_monitors( BOOL increment )
 {
     struct monitor_info *infos, *info;
     struct monitor *monitor;
-    UINT count, x, y;
+    struct ratio x, y;
+    UINT count;
 
     if (!(count = list_count( &monitors ))) return;
     if (!(info = infos = calloc( count, sizeof(*infos) ))) return;
 
+    TRACE( "increment %u\n", increment );
     LIST_FOR_EACH_ENTRY( monitor, &monitors, struct monitor, entry )
     {
         if (is_monitor_primary( monitor )) info->flags |= MONITOR_FLAG_PRIMARY;
         if (!is_monitor_active( monitor )) info->flags |= MONITOR_FLAG_INACTIVE;
         if (monitor->is_clone) info->flags |= MONITOR_FLAG_CLONE;
-        info->dpi = monitor_get_dpi( monitor, MDT_EFFECTIVE_DPI, &x, &y );
+        info->dpi = monitor_get_dpi( monitor, &x, &y );
+        info->scale = min_ratio( x, y );
         info->virt = wine_server_rectangle( monitor_get_rect( monitor, 0, MDT_EFFECTIVE_DPI ) );
         info->raw = wine_server_rectangle( monitor_get_rect( monitor, 0, MDT_RAW_DPI ) );
+        TRACE( "  flags %#x virt %s dpi %u raw %s scale %s\n", info->flags, wine_dbgstr_rect( (RECT *)&info->virt ),
+               info->dpi, wine_dbgstr_rect( (RECT *)&info->raw ), debugstr_ratio( info->scale ) );
         info++;
     }
 
@@ -2671,7 +2806,7 @@ static void enum_device_keys( const char *root, const WCHAR *classW, UINT class_
             path[len++] = 0;
 
             size = query_reg_ascii_value( instance_key, "ClassGUID", value, sizeof(buffer) );
-            if (size != class_size || wcscmp( (WCHAR *)value->Data, classW ))
+            if (size != class_size || wcsicmp( (WCHAR *)value->Data, classW ))
             {
                 NtClose( instance_key );
                 continue;
@@ -2702,7 +2837,7 @@ static struct gpu *find_gpu_from_path( const char *path )
     struct gpu *gpu;
 
     LIST_FOR_EACH_ENTRY( gpu, &gpus, struct gpu, entry )
-        if (!strcmp( gpu->path, path )) return gpu_acquire( gpu );
+        if (!strcasecmp( gpu->path, path )) return gpu_acquire( gpu );
 
     ERR( "Failed to find gpu with path %s\n", debugstr_a(path) );
     return NULL;
@@ -2722,7 +2857,7 @@ static struct monitor *find_monitor_from_path( const char *path )
     struct monitor *monitor;
 
     LIST_FOR_EACH_ENTRY( monitor, &monitors, struct monitor, entry )
-        if (!strcmp( monitor->path, path )) return monitor;
+        if (!strcasecmp( monitor->path, path )) return monitor;
 
     ERR( "Failed to find monitor with path %s\n", debugstr_a(path) );
     return NULL;
@@ -3050,7 +3185,7 @@ static BOOL lock_display_devices( BOOL force )
 
     /* services do not have any adapters, only a virtual monitor */
     if (NtUserGetObjectInformation( NtUserGetProcessWindowStation(), UOI_NAME, name, sizeof(name), NULL )
-        && !wcscmp( name, wine_service_station_name ))
+        && !wcsicmp( name, wine_service_station_name ))
     {
         clear_display_devices();
         list_add_tail( &monitors, &virtual_monitor.entry );
@@ -3088,6 +3223,81 @@ BOOL update_display_cache( BOOL force )
     if (!lock_display_devices( force )) return FALSE;
     unlock_display_devices();
     return TRUE;
+}
+
+#define GAMMA_RAMP_SIZE 256
+
+static WORD gamma_ramp_i[GAMMA_RAMP_SIZE * 3];
+static float gamma_ramp[GAMMA_RAMP_SIZE * 4];
+static LONG gamma_serial;
+
+BOOL use_default_gamma_ramp(void)
+{
+    BOOL ret;
+    pthread_mutex_lock( &display_lock );
+    ret = !gamma_serial;
+    pthread_mutex_unlock( &display_lock );
+    return ret;
+}
+
+BOOL get_float_gamma_ramp( float *data, LONG *serial )
+{
+    BOOL ret;
+
+    pthread_mutex_lock( &display_lock );
+    memcpy( data, gamma_ramp, sizeof(gamma_ramp) );
+    ret = *serial != gamma_serial;
+    *serial = gamma_serial;
+    pthread_mutex_unlock( &display_lock );
+
+    return ret;
+}
+
+BOOL get_global_gamma_ramp( void *data )
+{
+    pthread_mutex_lock( &display_lock );
+    memcpy( data, gamma_ramp_i, sizeof(gamma_ramp_i) );
+    pthread_mutex_unlock( &display_lock );
+    return TRUE;
+}
+
+BOOL set_global_gamma_ramp( void *data )
+{
+    const WORD *ramp = data;
+    int i;
+
+    pthread_mutex_lock( &display_lock );
+
+    if (!memcmp( gamma_ramp_i, ramp, sizeof(gamma_ramp_i) )) goto done;
+    for (i = 0; i < GAMMA_RAMP_SIZE; ++i)
+    {
+        gamma_ramp[i * 4] = ramp[i] / 65535.f;
+        gamma_ramp[i * 4 + 1] = ramp[i + GAMMA_RAMP_SIZE] / 65535.f;
+        gamma_ramp[i * 4 + 2] = ramp[i + 2 * GAMMA_RAMP_SIZE] / 65535.f;
+    }
+    memcpy( gamma_ramp_i, ramp, sizeof(gamma_ramp_i) );
+    if (!++gamma_serial) gamma_serial = 1;
+    TRACE( "new gamma serial: %u\n", gamma_serial );
+
+done:
+    pthread_mutex_unlock( &display_lock );
+    return TRUE;
+}
+
+static void init_default_gamma_ramp(void)
+{
+    unsigned int i;
+
+    for (i = 0; i < GAMMA_RAMP_SIZE; ++i)
+    {
+        int default_value = i * 65535 / (GAMMA_RAMP_SIZE - 1);
+        gamma_ramp_i[i] = default_value;
+        gamma_ramp_i[i + GAMMA_RAMP_SIZE] = default_value;
+        gamma_ramp_i[i + 2 * GAMMA_RAMP_SIZE] = default_value;
+        gamma_ramp[i * 4] = gamma_ramp_i[i] / 65535.f;
+        gamma_ramp[i * 4 + 1] = gamma_ramp_i[i + GAMMA_RAMP_SIZE] / 65535.f;
+        gamma_ramp[i * 4 + 2] = gamma_ramp_i[i + 2 * GAMMA_RAMP_SIZE] / 65535.f;
+    }
 }
 
 static HDC get_display_dc(void)
@@ -3239,7 +3449,7 @@ RECT map_rect_raw_to_virt( RECT rect, UINT dpi_to )
 
     if (!lock_display_devices( FALSE )) return rect;
     if ((monitor = get_monitor_from_rect( pos, MONITOR_DEFAULTTONEAREST, 0, MDT_RAW_DPI )))
-        rect = map_monitor_rect( monitor, rect, 0, MDT_RAW_DPI, dpi_to, MDT_DEFAULT );
+        rect = map_monitor_rect_raw_to_virt( monitor, rect, dpi_to );
     unlock_display_devices();
 
     return rect;
@@ -3253,7 +3463,7 @@ RECT map_rect_virt_to_raw( RECT rect, UINT dpi_from )
 
     if (!lock_display_devices( FALSE )) return rect;
     if ((monitor = get_monitor_from_rect( pos, MONITOR_DEFAULTTONEAREST, dpi_from, MDT_DEFAULT )))
-        rect = map_monitor_rect( monitor, rect, dpi_from, MDT_DEFAULT, 0, MDT_RAW_DPI );
+        rect = map_monitor_rect_virt_to_raw( monitor, rect, dpi_from );
     unlock_display_devices();
 
     return rect;
@@ -3269,9 +3479,9 @@ struct window_rects map_window_rects_virt_to_raw( struct window_rects rects, UIN
     if (!lock_display_devices( FALSE )) return rects;
     if ((monitor = get_monitor_from_rect( rects.window, MONITOR_DEFAULTTONEAREST, dpi_from, MDT_DEFAULT )))
     {
-        rects.visible = map_monitor_rect( monitor, rects.visible, dpi_from, MDT_DEFAULT, 0, MDT_RAW_DPI );
-        rects.window = map_monitor_rect( monitor, rects.window, dpi_from, MDT_DEFAULT, 0, MDT_RAW_DPI );
-        rects.client = map_monitor_rect( monitor, rects.client, dpi_from, MDT_DEFAULT, 0, MDT_RAW_DPI );
+        rects.visible = map_monitor_rect_virt_to_raw( monitor, rects.visible, dpi_from );
+        rects.window = map_monitor_rect_virt_to_raw( monitor, rects.window, dpi_from );
+        rects.client = map_monitor_rect_virt_to_raw( monitor, rects.client, dpi_from );
     }
     /* if the visible rect is fullscreen, make it cover the full raw monitor, regardless of aspect ratio */
     LIST_FOR_EACH_ENTRY(monitor, &monitors, struct monitor, entry)
@@ -3291,52 +3501,16 @@ struct window_rects map_window_rects_virt_to_raw( struct window_rects rects, UIN
     return rects;
 }
 
-static UINT get_monitor_dpi( HMONITOR handle, UINT type, UINT *x, UINT *y )
+static UINT get_monitor_dpi( HMONITOR handle, struct ratio *x, struct ratio *y )
 {
-    struct monitor *monitor;
     UINT dpi = system_dpi;
+    struct monitor *monitor;
 
     if (!lock_display_devices( FALSE )) return 0;
-    if ((monitor = get_monitor_from_handle( handle ))) dpi = monitor_get_dpi( monitor, type, x, y );
+    if ((monitor = get_monitor_from_handle( handle ))) dpi = monitor_get_dpi( monitor, x, y );
     unlock_display_devices();
 
     return dpi;
-}
-
-/**********************************************************************
- *              get_win_monitor_dpi
- */
-UINT get_win_monitor_dpi( HWND hwnd, UINT *raw_dpi )
-{
-    UINT dpi = NTUSER_DPI_CONTEXT_GET_DPI( get_window_dpi_awareness_context( hwnd ) );
-    HWND parent = get_parent( hwnd );
-    RECT rect = {0};
-    WND *win;
-
-    if (!(win = get_win_ptr( hwnd )))
-    {
-        RtlSetLastWin32Error( ERROR_INVALID_WINDOW_HANDLE );
-        return 0;
-    }
-
-    if (win == WND_DESKTOP) return monitor_dpi_from_rect( rect, get_thread_dpi(), raw_dpi );
-    if (win == WND_OTHER_PROCESS)
-    {
-        if (!get_window_rect( hwnd, &rect, dpi )) return 0;
-    }
-    /* avoid recursive calls from get_window_rects for the process windows */
-    else if ((parent = win->parent) && parent != get_desktop_window())
-    {
-        release_win_ptr( win );
-        return get_win_monitor_dpi( parent, raw_dpi );
-    }
-    else
-    {
-        rect = is_iconic( hwnd ) ? win->normal_rect : win->rects.window;
-        release_win_ptr( win );
-    }
-
-    return monitor_dpi_from_rect( rect, dpi, raw_dpi );
 }
 
 /* keep in sync with user32 */
@@ -3370,10 +3544,11 @@ static BOOL is_valid_dpi_awareness_context( UINT context, UINT dpi )
 
 UINT get_thread_dpi_awareness_context(void)
 {
-    struct ntuser_thread_info *info = NtUserGetThreadInfo();
+    struct user_thread_info *info = get_user_thread_info();
     UINT context;
 
-    if (!(context = info->dpi_context)) context = ReadNoFence( &dpi_context );
+    if (!info->client_info || !(context = info->client_info->dpi_context))
+        context = ReadNoFence( &dpi_context );
     return context ? context : NTUSER_DPI_UNAWARE;
 }
 
@@ -3391,7 +3566,7 @@ UINT get_thread_dpi(void)
     {
     case DPI_AWARENESS_UNAWARE:      return USER_DEFAULT_SCREEN_DPI;
     case DPI_AWARENESS_SYSTEM_AWARE: return system_dpi;
-    default:                         return 0;  /* no scaling */
+    default: return 0; /* no scaling */
     }
 }
 
@@ -3406,7 +3581,7 @@ UINT get_system_dpi(void)
 /* keep in sync with user32 */
 UINT set_thread_dpi_awareness_context( UINT context )
 {
-    struct ntuser_thread_info *info = NtUserGetThreadInfo();
+    struct user_thread_info *info = get_user_thread_info();
     UINT prev;
 
     if (!is_valid_dpi_awareness_context( context, system_dpi ))
@@ -3415,9 +3590,11 @@ UINT set_thread_dpi_awareness_context( UINT context )
         return 0;
     }
 
-    if (!(prev = info->dpi_context)) prev = NtUserGetProcessDpiAwarenessContext( GetCurrentProcess() ) | NTUSER_DPI_CONTEXT_FLAG_PROCESS;
-    if (NTUSER_DPI_CONTEXT_GET_FLAGS( context ) & NTUSER_DPI_CONTEXT_FLAG_PROCESS) info->dpi_context = 0;
-    else info->dpi_context = context;
+    if (!info->client_info) return 0;
+    if (!(prev = info->client_info->dpi_context))
+        prev = NtUserGetProcessDpiAwarenessContext( GetCurrentProcess() ) | NTUSER_DPI_CONTEXT_FLAG_PROCESS;
+    if (NTUSER_DPI_CONTEXT_GET_FLAGS( context ) & NTUSER_DPI_CONTEXT_FLAG_PROCESS) info->client_info->dpi_context = 0;
+    else info->client_info->dpi_context = context;
 
     return prev;
 }
@@ -3445,12 +3622,20 @@ RECT map_dpi_rect( RECT rect, UINT dpi_from, UINT dpi_to )
 
     if (dpi_from && dpi_to && dpi_from != dpi_to)
     {
+<<<<<<< HEAD
+        unsigned int num = dpi_to, den = dpi_from;
+        rect.left   = muldiv( rect.left, num, den );
+        rect.top    = muldiv( rect.top, num, den );
+        rect.right  = muldiv( rect.right, num, den );
+        rect.bottom = muldiv( rect.bottom, num, den );
+=======
         get_dpi_num_den( dpi_from, &from_num, &from_den );
         get_dpi_num_den( dpi_to, &to_num, &to_den );
         rect.left   = muldiv( rect.left, to_num * from_den, from_num * to_den );
         rect.top    = muldiv( rect.top, to_num * from_den, from_num * to_den );
         rect.right  = muldiv( rect.right, to_num * from_den, from_num * to_den );
         rect.bottom = muldiv( rect.bottom, to_num * from_den, from_num * to_den );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     }
     return rect;
 }
@@ -3489,6 +3674,12 @@ struct window_rects map_dpi_window_rects( struct window_rects rects, UINT dpi_fr
     return rects;
 }
 
+/* map value from given DPI to user default screen DPI */
+UINT map_user_dpi( UINT value, UINT dpi_from )
+{
+    return muldiv( value, dpi_from, USER_DEFAULT_SCREEN_DPI );
+}
+
 /**********************************************************************
  *              map_dpi_point
  */
@@ -3498,10 +3689,16 @@ POINT map_dpi_point( POINT pt, UINT dpi_from, UINT dpi_to )
 
     if (dpi_from && dpi_to && dpi_from != dpi_to)
     {
+<<<<<<< HEAD
+        unsigned int num = dpi_to, den = dpi_from;
+        pt.x = muldiv( pt.x, num, den );
+        pt.y = muldiv( pt.y, num, den );
+=======
         get_dpi_num_den( dpi_from, &from_num, &from_den );
         get_dpi_num_den( dpi_to, &to_num, &to_den );
         pt.x = muldiv( pt.x, to_num * from_den, from_num * to_den );
         pt.y = muldiv( pt.y, to_num * from_den, from_num * to_den );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     }
     return pt;
 }
@@ -3511,7 +3708,7 @@ POINT map_dpi_point( POINT pt, UINT dpi_from, UINT dpi_to )
  */
 static POINT point_win_to_phys_dpi( HWND hwnd, POINT pt )
 {
-    UINT raw_dpi, dpi = get_win_monitor_dpi( hwnd, &raw_dpi );
+    UINT dpi = get_win_monitor_dpi( hwnd );
     return map_dpi_point( pt, get_dpi_for_window( hwnd ), dpi );
 }
 
@@ -3520,7 +3717,7 @@ static POINT point_win_to_phys_dpi( HWND hwnd, POINT pt )
  */
 POINT point_phys_to_win_dpi( HWND hwnd, POINT pt )
 {
-    UINT raw_dpi, dpi = get_win_monitor_dpi( hwnd, &raw_dpi );
+    UINT dpi = get_win_monitor_dpi( hwnd );
     return map_dpi_point( pt, dpi, get_dpi_for_window( hwnd ) );
 }
 
@@ -3529,8 +3726,8 @@ POINT point_phys_to_win_dpi( HWND hwnd, POINT pt )
  */
 POINT point_thread_to_win_dpi( HWND hwnd, POINT pt )
 {
-    UINT dpi = get_thread_dpi(), raw_dpi;
-    if (!dpi) dpi = get_win_monitor_dpi( hwnd, &raw_dpi );
+    UINT dpi = get_thread_dpi();
+    if (!dpi) dpi = get_win_monitor_dpi( hwnd );
     return map_dpi_point( pt, dpi, get_dpi_for_window( hwnd ));
 }
 
@@ -3539,8 +3736,8 @@ POINT point_thread_to_win_dpi( HWND hwnd, POINT pt )
  */
 RECT rect_thread_to_win_dpi( HWND hwnd, RECT rect )
 {
-    UINT dpi = get_thread_dpi(), raw_dpi;
-    if (!dpi) dpi = get_win_monitor_dpi( hwnd, &raw_dpi );
+    UINT dpi = get_thread_dpi();
+    if (!dpi) dpi = get_win_monitor_dpi( hwnd );
     return map_dpi_rect( rect, dpi, get_dpi_for_window( hwnd ) );
 }
 
@@ -3582,10 +3779,11 @@ static UINT get_display_index( const UNICODE_STRING *name )
 
 RECT get_display_rect( const WCHAR *display )
 {
+    UINT dpi = get_thread_dpi();
     struct monitor *monitor;
     UNICODE_STRING name;
     RECT rect = {0};
-    UINT index, dpi = get_thread_dpi();
+    UINT index;
 
     RtlInitUnicodeString( &name, display );
     if (!(index = get_display_index( &name ))) return rect;
@@ -4909,16 +5107,17 @@ static BOOL get_monitor_info( HMONITOR handle, MONITORINFO *info, UINT dpi )
     return FALSE;
 }
 
-static HMONITOR monitor_from_rect( const RECT *rect, UINT flags, UINT dpi )
+static HMONITOR monitor_from_rect( const RECT *rect, UINT flags, UINT dpi_from )
 {
+    UINT dpi = system_dpi;
     struct monitor *monitor;
     HMONITOR ret = 0;
     RECT r;
 
-    r = map_dpi_rect( *rect, dpi, system_dpi );
+    r = map_dpi_rect( *rect, dpi_from, dpi );
 
     if (!lock_display_devices( FALSE )) return 0;
-    if ((monitor = get_monitor_from_rect( r, flags, system_dpi, MDT_DEFAULT ))) ret = monitor->handle;
+    if ((monitor = get_monitor_from_rect( r, flags, dpi, MDT_DEFAULT ))) ret = monitor->handle;
     unlock_display_devices();
 
     TRACE( "%s flags %x returning %p\n", wine_dbgstr_rect(rect), flags, ret );
@@ -4938,16 +5137,17 @@ MONITORINFO monitor_info_from_rect( RECT rect, UINT dpi )
     return info;
 }
 
-UINT monitor_dpi_from_rect( RECT rect, UINT dpi, UINT *raw_dpi )
+UINT monitor_dpi_from_rect( RECT rect, UINT dpi, struct ratio *scale )
 {
     struct monitor *monitor;
-    UINT ret = system_dpi, x, y;
+    UINT ret = system_dpi;
+    struct ratio x, y;
 
     if (!lock_display_devices( FALSE )) return 0;
     if ((monitor = get_monitor_from_rect( rect, MONITOR_DEFAULTTONEAREST, dpi, MDT_DEFAULT )))
     {
-        *raw_dpi = monitor_get_dpi( monitor, MDT_RAW_DPI, &x, &y );
-        ret = monitor_get_dpi( monitor, MDT_DEFAULT, &x, &y );
+        ret = monitor_get_dpi( monitor, &x, &y );
+        *scale = min_ratio( x, y );
     }
     unlock_display_devices();
 
@@ -4988,7 +5188,7 @@ MONITORINFO monitor_info_from_window( HWND hwnd, UINT flags )
  */
 ULONG WINAPI NtUserGetSystemDpiForProcess( HANDLE process )
 {
-    if (process && process != GetCurrentProcess())
+    if (process && process != GetCurrentProcess() && NtCompareObjects( GetCurrentProcess(), process ))
     {
         FIXME( "not supported on other process %p\n", process );
         return 0;
@@ -5016,7 +5216,18 @@ BOOL WINAPI NtUserGetDpiForMonitor( HMONITOR monitor, UINT type, UINT *x, UINT *
     {
     case DPI_AWARENESS_UNAWARE:      *x = *y = USER_DEFAULT_SCREEN_DPI; break;
     case DPI_AWARENESS_SYSTEM_AWARE: *x = *y = system_dpi; break;
-    default:                         get_monitor_dpi( monitor, type, x, y ); break;
+    default:
+    {
+        struct ratio scale_x, scale_y;
+        UINT dpi = get_monitor_dpi( monitor, &scale_x, &scale_y );
+        if (type == MDT_EFFECTIVE_DPI) *x = *y = dpi;
+        else
+        {
+            *x = round_dpi( scale_x );
+            *y = round_dpi( scale_y );
+        }
+        break;
+    }
     }
     return TRUE;
 }
@@ -5888,7 +6099,7 @@ static WCHAR desk_wallpaper_path[MAX_PATH];
 static PATH_ENTRY( DESKPATTERN, DESKTOP_KEY, "Pattern", desk_pattern_path );
 static PATH_ENTRY( DESKWALLPAPER, DESKTOP_KEY, "Wallpaper", desk_wallpaper_path );
 
-static BYTE user_prefs[8] = { 0x30, 0x00, 0x00, 0x80, 0x12, 0x00, 0x00, 0x00 };
+static BYTE user_prefs[8] = { 0x10, 0x00, 0x00, 0x80, 0x12, 0x00, 0x00, 0x00 };
 static BINARY_ENTRY( USERPREFERENCESMASK, user_prefs, DESKTOP_KEY, "UserPreferencesMask" );
 
 static FONT_ENTRY( CAPTIONLOGFONT, FW_BOLD, METRICS_KEY, "CaptionFont" );
@@ -6163,7 +6374,7 @@ void sysparams_init(void)
 
     /* open the app-specific key */
 
-    appname = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
+    appname = RtlGetCurrentPeb()->ProcessParameters->ImagePathName.Buffer;
     if ((p = wcsrchr( appname, '/' ))) appname = p + 1;
     if ((p = wcsrchr( appname, '\\' ))) appname = p + 1;
     len = lstrlenW( appname );
@@ -6198,8 +6409,13 @@ void sysparams_init(void)
         grab_fullscreen = IS_OPTION_TRUE( buffer[0] );
     if (!get_config_key( hkey, appkey, "Decorated", buffer, sizeof(buffer) ))
         decorated_mode = IS_OPTION_TRUE( buffer[0] );
+<<<<<<< HEAD
+    if (!get_config_key( hkey, appkey, "UseEGL", buffer, sizeof(buffer) ))
+        use_egl = IS_OPTION_TRUE( buffer[0] );
+=======
     if (!get_config_key( hkey, appkey, "EmulateModelist", buffer, sizeof(buffer) ))
         emulate_modelist = !IS_OPTION_TRUE( buffer[0] );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     if (!get_config_key( hkey, appkey, "EmulateModeset", buffer, sizeof(buffer) ))
         emulate_modeset = IS_OPTION_TRUE( buffer[0] );
 
@@ -6826,7 +7042,12 @@ BOOL WINAPI NtUserSystemParametersInfo( UINT action, UINT val, void *ptr, UINT w
     WINE_SPI_FIXME(SPI_SETICONS);
 
     case SPI_GETDEFAULTINPUTLANG:
-        ret = NtUserGetKeyboardLayout(0) != 0;
+        if (ptr)
+        {
+            HKL layout = NtUserGetKeyboardLayout(0);
+            *(HKL*)ptr = layout;
+            ret = layout != 0;
+        }
         break;
 
     WINE_SPI_FIXME(SPI_SETDEFAULTINPUTLANG);
@@ -7619,7 +7840,7 @@ ULONG WINAPI NtUserGetProcessDpiAwarenessContext( HANDLE process )
 {
     ULONG context;
 
-    if (process && process != GetCurrentProcess())
+    if (process && process != GetCurrentProcess() && NtCompareObjects( GetCurrentProcess(), process ))
     {
         WARN( "not supported on other process %p\n", process );
         return NTUSER_DPI_UNAWARE;
@@ -7689,15 +7910,18 @@ static void thread_detach(void)
     struct user_thread_info *thread_info = get_user_thread_info();
 
     destroy_thread_windows();
+    destroy_thread_pointers();
     user_driver->pThreadDetach();
 
     free( thread_info->rawinput );
 
     cleanup_imm_thread();
+    cleanup_opengl_thread();
     NtClose( thread_info->server_queue );
     if (thread_info->idle_event) NtClose( thread_info->idle_event );
     free( thread_info->session_data );
     free( thread_info->mouse_tracking_info );
+    free( thread_info );
 
     exiting_thread_id = 0;
 }
@@ -8256,7 +8480,7 @@ NTSTATUS WINAPI NtGdiDdDDIOpenAdapterFromDeviceName( D3DKMT_OPENADAPTERFROMDEVIC
     name[len] = 0;
 
     if (!name_len || strncmp( name, "\\\\?\\", 4 )) goto done;
-    if (strcmp( name + name_len + 1, guid_display_device_arrivalA )) goto done;
+    if (strcasecmp( name + name_len + 1, guid_display_device_arrivalA )) goto done;
 
     name[name_len] = 0;
     if (!lock_display_devices( FALSE ))
@@ -8266,7 +8490,7 @@ NTSTATUS WINAPI NtGdiDdDDIOpenAdapterFromDeviceName( D3DKMT_OPENADAPTERFROMDEVIC
     }
     LIST_FOR_EACH_ENTRY( gpu, &gpus, struct gpu, entry )
     {
-        if (strcmp( name + 4, gpu->path )) continue;
+        if (strcasecmp( name + 4, gpu->path )) continue;
         found = TRUE;
         desc_luid.AdapterLuid = gpu->luid;
         break;

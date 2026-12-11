@@ -75,7 +75,11 @@ BOOL clip_device_rect( DC *dc, RECT *dst, const RECT *src )
 
     if (get_dc_device_rect( dc, &clip ))
     {
+<<<<<<< HEAD
+        clip = map_dpi_rect( clip, dc->dpi * dc->scale.den, dc->scale.num );
+=======
         clip = map_dpi_rect( clip, dc->dpi_from, dc->dpi_to );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         return intersect_rect( dst, src, &clip );
     }
     *dst = *src;
@@ -94,7 +98,11 @@ BOOL clip_visrect( DC *dc, RECT *dst, const RECT *src )
     if (!clip_device_rect( dc, dst, src )) return FALSE;
     if (NtGdiGetRgnBox( get_dc_region(dc), &clip ))
     {
+<<<<<<< HEAD
+        clip = map_dpi_rect( clip, dc->dpi * dc->scale.den, dc->scale.num );
+=======
         clip = map_dpi_rect( clip, dc->dpi_from, dc->dpi_to );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         return intersect_rect( dst, dst, &clip );
     }
     return TRUE;
@@ -128,7 +136,11 @@ void update_dc_clipping( DC * dc )
     }
     region = get_dc_region( dc );
     if (dc->monitor_region) NtGdiDeleteObjectApp( dc->monitor_region );
+<<<<<<< HEAD
+    dc->monitor_region = map_dpi_region( region, dc->dpi * dc->scale.den, dc->scale.num );
+=======
     dc->monitor_region = map_dpi_region( region, dc->dpi_from, dc->dpi_to );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     physdev->funcs->pSetDeviceClipping( physdev, region, dc->monitor_region );
 }
 
@@ -215,7 +227,11 @@ INT WINAPI NtGdiExtSelectClipRgn( HDC hdc, HRGN rgn, INT mode )
  *           set_visible_region
  */
 void set_visible_region( HDC hdc, HRGN hrgn, const RECT *vis_rect, const RECT *device_rect,
+<<<<<<< HEAD
+                         struct window_surface *surface, UINT dpi, struct ratio scale )
+=======
                          struct window_surface *surface, UINT dpi_from, UINT dpi_to )
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 {
     DC * dc;
 
@@ -232,8 +248,13 @@ void set_visible_region( HDC hdc, HRGN hrgn, const RECT *vis_rect, const RECT *d
     dc->attr->vis_rect = *vis_rect;
     dc->device_rect = *device_rect;
     dc->hVisRgn = hrgn;
+<<<<<<< HEAD
+    dc->dpi = dpi;
+    dc->scale = scale;
+=======
     dc->dpi_from = dpi_from;
     dc->dpi_to = dpi_to;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     dibdrv_set_window_surface( dc, surface );
     DC_UpdateXforms( dc );
@@ -453,7 +474,7 @@ INT WINAPI NtGdiGetRandomRgn( HDC hDC, HRGN hRgn, INT iCode )
         {
             NtGdiCombineRgn( hRgn, dc->hVisRgn, 0, RGN_COPY );
             /* On Windows NT/2000, the SYSRGN returned is in screen coordinates */
-            if (NtCurrentTeb()->Peb->OSPlatformId != VER_PLATFORM_WIN32s)
+            if (RtlGetCurrentPeb()->OSPlatformId != VER_PLATFORM_WIN32s)
                 NtGdiOffsetRgn( hRgn, dc->attr->vis_rect.left, dc->attr->vis_rect.top );
         }
         else if (!IsRectEmpty( &dc->device_rect ))
@@ -477,12 +498,11 @@ INT WINAPI NtGdiGetRandomRgn( HDC hDC, HRGN hRgn, INT iCode )
     if (ret > 0 && (iCode & NTGDI_RGN_MONITOR_DPI))
     {
         HWND hwnd = NtUserWindowFromDC( hDC );
-        UINT raw_dpi;
+        struct ratio scale = get_win_monitor_scale( hwnd );
         HRGN region;
 
-        get_win_monitor_dpi( hwnd, &raw_dpi );
         NtGdiOffsetRgn( hRgn, -dc->attr->vis_rect.left, -dc->attr->vis_rect.top );
-        region = map_dpi_region( hRgn, get_dpi_for_window( hwnd ), raw_dpi );
+        region = map_dpi_region( hRgn, get_dpi_for_window( hwnd ) * scale.den, scale.num );
         NtGdiCombineRgn( hRgn, region, 0, RGN_COPY );
         NtGdiDeleteObjectApp( region );
     }

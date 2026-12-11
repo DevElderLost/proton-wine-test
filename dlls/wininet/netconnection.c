@@ -304,7 +304,11 @@ static DWORD create_netconn_socket(server_t *server, object_header_t *hdr, DWORD
     return ERROR_SUCCESS;
 }
 
+<<<<<<< HEAD
+DWORD create_netconn(server_t *server, object_header_t *hdr, DWORD security_flags,
+=======
 DWORD create_netconn(server_t *server, object_header_t *hdr, DWORD_PTR callback_context, DWORD security_flags,
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
                      BOOL mask_errors, DWORD timeout, netconn_t **ret)
 {
     netconn_t *netconn;
@@ -320,7 +324,11 @@ DWORD create_netconn(server_t *server, object_header_t *hdr, DWORD_PTR callback_
     list_init(&netconn->pool_entry);
     SecInvalidateHandle(&netconn->ssl_ctx);
 
+<<<<<<< HEAD
+    result = create_netconn_socket(server, hdr, hdr->dwContext, netconn, timeout);
+=======
     result = create_netconn_socket(server, hdr, callback_context, netconn, timeout);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     if (result != ERROR_SUCCESS) {
         free(netconn);
         return result;

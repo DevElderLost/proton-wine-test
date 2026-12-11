@@ -385,7 +385,11 @@ DWORD HTTP_Connect(appinfo_t*,LPCWSTR,
         LPCWSTR lpszPassword, DWORD dwFlags, DWORD_PTR dwContext,
         DWORD dwInternalFlags, HINTERNET*);
 
+<<<<<<< HEAD
+server_addr_t *GetAddress(const WCHAR*,INTERNET_PORT);
+=======
 BOOL GetAddress(const WCHAR*,INTERNET_PORT,server_addr_t**);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 int create_connect_socket(server_addr_t*,int,DWORD,object_header_t*,DWORD_PTR);
 
 DWORD get_cookie_header(const WCHAR*,const WCHAR*,WCHAR**);
@@ -401,7 +405,11 @@ VOID INTERNET_SendCallback(object_header_t *hdr, DWORD_PTR dwContext,
                            DWORD dwStatusInfoLength);
 WCHAR *INTERNET_FindProxyForProtocol(LPCWSTR szProxy, LPCWSTR proto);
 
+<<<<<<< HEAD
+DWORD create_netconn(server_t*,object_header_t*,DWORD,BOOL,DWORD,netconn_t**);
+=======
 DWORD create_netconn(server_t*,object_header_t*,DWORD_PTR,DWORD,BOOL,DWORD,netconn_t**);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 void free_netconn(netconn_t*);
 void NETCON_unload(void);
 DWORD NETCON_secure_connect(netconn_t*,server_t*);

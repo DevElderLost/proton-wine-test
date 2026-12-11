@@ -172,7 +172,7 @@ static inline void free_event_data( XEvent *event )
 #endif
 }
 
-static void host_window_send_gravity_events( struct host_window *win, Display *display, unsigned long serial, XEvent *previous )
+static void host_window_send_gravity_events( struct host_window *win, Display *display, unsigned long serial )
 {
     XGravityEvent event = {.type = GravityNotify, .serial = serial, .display = display};
     unsigned int i;
@@ -187,13 +187,12 @@ static void host_window_send_gravity_events( struct host_window *win, Display *d
         event.y = rect.top;
         event.send_event = 0;
 
-        if (previous->type == ConfigureNotify && previous->xconfigure.window == event.window) continue;
         TRACE( "generating GravityNotify for window %lx, rect %s\n", event.window, wine_dbgstr_rect(&rect) );
         XPutBackEvent( event.display, (XEvent *)&event );
     }
 }
 
-static BOOL host_window_filter_event( XEvent *event, XEvent *previous )
+static BOOL host_window_filter_event( XEvent *event )
 {
     struct host_window *win;
 
@@ -210,7 +209,7 @@ static BOOL host_window_filter_event( XEvent *event, XEvent *previous )
         XReparentEvent *reparent = (XReparentEvent *)event;
         TRACE( "host window %p/%lx ReparentNotify, parent %lx\n", win, win->window, reparent->parent );
         host_window_set_parent( win, reparent->parent );
-        host_window_send_gravity_events( win, event->xany.display, event->xany.serial, previous );
+        host_window_send_gravity_events( win, event->xany.display, event->xany.serial );
         break;
     }
     case GravityNotify:
@@ -219,7 +218,7 @@ static BOOL host_window_filter_event( XEvent *event, XEvent *previous )
         OffsetRect( &win->rect, gravity->x - win->rect.left, gravity->y - win->rect.top );
         if (win->parent) win->rect = host_window_configure_child( win->parent, win->window, win->rect, FALSE );
         TRACE( "host window %p/%lx GravityNotify, rect %s\n", win, win->window, wine_dbgstr_rect(&win->rect) );
-        host_window_send_gravity_events( win, event->xany.display, event->xany.serial, previous );
+        host_window_send_gravity_events( win, event->xany.display, event->xany.serial );
         break;
     }
     case ConfigureNotify:
@@ -228,7 +227,7 @@ static BOOL host_window_filter_event( XEvent *event, XEvent *previous )
         SetRect( &win->rect, configure->x, configure->y, configure->x + configure->width, configure->y + configure->height );
         if (win->parent) win->rect = host_window_configure_child( win->parent, win->window, win->rect, configure->send_event );
         TRACE( "host window %p/%lx ConfigureNotify, rect %s\n", win, win->window, wine_dbgstr_rect(&win->rect) );
-        host_window_send_gravity_events( win, event->xany.display, event->xany.serial, previous );
+        host_window_send_gravity_events( win, event->xany.display, event->xany.serial );
         break;
     }
     }
@@ -346,6 +345,8 @@ static void wait_grab_pointer( Display *display )
     NtUserClipCursor( &rect );
 }
 
+<<<<<<< HEAD
+=======
 enum event_merge_action
 {
     MERGE_DISCARD,  /* discard the old event */
@@ -460,6 +461,7 @@ static enum event_merge_action merge_events( XEvent *prev, XEvent *next )
 }
 
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 /***********************************************************************
  *           call_event_handler
  */
@@ -505,7 +507,12 @@ static int check_fd_events( int fd, int events )
  */
 BOOL X11DRV_ProcessEvents( DWORD mask )
 {
+    static const INPUT input = { .type = INPUT_MOUSE, .mi.dwFlags = MOUSEEVENTF_MOVE_NOCOALESCE };
     struct x11drv_thread_data *data = x11drv_thread_data();
+<<<<<<< HEAD
+    XEvent event;
+    int count;
+=======
     XEvent event, prev_event;
     int count = 0;
     enum event_merge_action action = MERGE_DISCARD;
@@ -515,13 +522,16 @@ BOOL X11DRV_ProcessEvents( DWORD mask )
 
     if (NtWaitForSingleObject(steam_overlay_event, FALSE, &timeout) == WAIT_OBJECT_0)
         overlay_enabled = TRUE;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     if (!data) return FALSE;
     if (data->current_event) mask = 0;  /* don't process nested events */
 
-    prev_event.type = 0;
-    for (;;)
+    for (count = 0; XCheckIfEvent( data->display, &event, filter_event, (XPointer)(UINT_PTR)mask ); count++)
     {
+<<<<<<< HEAD
+        if (XFilterEvent( &event, None ) || host_window_filter_event( &event )) continue;
+=======
         if (!XCheckIfEvent( data->display, &event, filter_event, (XPointer)(UINT_PTR)mask ))
         {
             if (!prev_event.type) break;
@@ -546,28 +556,15 @@ BOOL X11DRV_ProcessEvents( DWORD mask )
         if (XFilterEvent( &event, None )) continue;
         if (host_window_filter_event( &event, &prev_event )) continue;
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         get_event_data( &event );
-        if (prev_event.type) action = merge_events( &prev_event, &event );
-        switch( action )
-        {
-        case MERGE_HANDLE:  /* handle prev, keep new */
-            call_event_handler( data->display, &prev_event );
-            /* fall through */
-        case MERGE_DISCARD:  /* discard prev, keep new */
-            free_event_data( &prev_event );
-            prev_event = event;
-            break;
-        case MERGE_KEEP:  /* handle new, keep prev for future merging */
-            call_event_handler( data->display, &event );
-            /* fall through */
-        case MERGE_IGNORE: /* ignore new, keep prev for future merging */
-            free_event_data( &event );
-            break;
-        }
+        call_event_handler( data->display, &event );
+        free_event_data( &event );
     }
 
     XFlush( gdi_display );
     if (count) TRACE( "processed %d events\n", count );
+    NtUserSendHardwareInput( NULL, SEND_HWMSG_RAWINPUT, &input, 0 ); /* flush win32u accumulated motion */
 
     if (mask != QS_ALLINPUT || check_fd_events( ConnectionNumber( data->display ), POLLIN )) return FALSE;
     XFlush( data->display ); /* all events have been processed, flush any pending request */
@@ -656,7 +653,7 @@ static void set_input_focus( struct x11drv_win_data *data )
     if (EVENT_x11_time_to_win32_time(0))
         /* ICCCM says don't use CurrentTime, so try to use last message time if possible */
         /* FIXME: this is not entirely correct */
-        timestamp = NtUserGetThreadInfo()->message_time - EVENT_x11_time_to_win32_time(0);
+        timestamp = NtUserGetThreadState(UserThreadStateMessageTime) - EVENT_x11_time_to_win32_time(0);
     else
         timestamp = CurrentTime;
 
@@ -804,12 +801,15 @@ static void handle_wm_protocols( HWND hwnd, XClientMessageEvent *event )
         }
         SERVER_END_REQ;
 
+<<<<<<< HEAD
+=======
         /* Steam sometimes calls XSetInputFocus with CurrentTime when it gets focused out, and the game gets
          * focused in, this effectively sometimes steals focus away from us. Although there's no guarantee to
          * win the race as it entirely depends on the request timings, using CurrentTime makes it more likely.
          */
         if (data->active_window && !strcmp( data->active_window, "Steam" )) event_time = CurrentTime;
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         if (can_activate_window(hwnd))
         {
             set_focus( event->display, hwnd, event_time );
@@ -884,18 +884,25 @@ static BOOL X11DRV_FocusIn( HWND hwnd, XEvent *xev )
     BOOL was_grabbed;
     char const *sgi;
 
-    if (event->detail == NotifyPointer) return FALSE;
-    if (!hwnd) return FALSE;
+    TRACE( "window %p/%lx FocusIn serial %lu, detail %s, mode %s, foreground %p\n", hwnd, event->window,
+           event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
 
+    if (event->detail == NotifyPointer) return FALSE;
+    if (event->mode != NotifyWhileGrabbed && event->detail != NotifyVirtual && event->detail != NotifyNonlinearVirtual)
+        x11drv_xinput2_enable( event->display, DefaultRootWindow( event->display ) );
+
+    if (!hwnd)
+    {
+        WARN( "Ignoring destroyed window %p/%lx FocusIn serial %lu, detail %s, mode %s, foreground %p\n",
+              hwnd, event->window, event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
+        return FALSE;
+    }
     if (window_has_pending_wm_state( hwnd, -1 ))
     {
         WARN( "Ignoring window %p/%lx FocusIn serial %lu, detail %s, mode %s, foreground %p during WM_STATE change\n",
               hwnd, event->window, event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
         return FALSE;
     }
-
-    TRACE( "window %p/%lx FocusIn serial %lu, detail %s, mode %s, foreground %p\n", hwnd, event->window,
-           event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
 
     /* when focusing in the virtual desktop window, re-apply the cursor clipping rect */
     if (is_virtual_desktop() && hwnd == NtUserGetDesktopWindow()) reapply_cursor_clipping();
@@ -997,6 +1004,9 @@ static BOOL X11DRV_FocusOut( HWND hwnd, XEvent *xev )
     HWND foreground = NtUserGetForegroundWindow();
     XFocusChangeEvent *event = &xev->xfocus;
 
+    TRACE( "window %p/%lx FocusOut serial %lu, detail %s, mode %s, foreground %p\n", hwnd, event->window,
+           event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
+
     if (event->detail == NotifyPointer)
     {
         if (!hwnd && event->window == x11drv_thread_data()->clip_window)
@@ -1008,8 +1018,15 @@ static BOOL X11DRV_FocusOut( HWND hwnd, XEvent *xev )
         }
         return TRUE;
     }
-    if (!hwnd) return FALSE;
+    if (event->mode != NotifyWhileGrabbed && event->detail != NotifyVirtual && event->detail != NotifyNonlinearVirtual)
+        x11drv_xinput2_disable( event->display, DefaultRootWindow( event->display ) );
 
+    if (!hwnd)
+    {
+        WARN( "Ignoring destroyed window %p/%lx FocusOut serial %lu, detail %s, mode %s, foreground %p\n",
+              hwnd, event->window, event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
+        return FALSE;
+    }
     if (window_has_pending_wm_state( hwnd, NormalState )) /* ignore FocusOut only if the window is being shown */
     {
         WARN( "Ignoring window %p/%lx FocusOut serial %lu, detail %s, mode %s, foreground %p during WM_STATE change\n",
@@ -1022,9 +1039,6 @@ static BOOL X11DRV_FocusOut( HWND hwnd, XEvent *xev )
               hwnd, event->window, event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
         return FALSE;
     }
-
-    TRACE( "window %p/%lx FocusOut serial %lu, detail %s, mode %s, foreground %p\n", hwnd, event->window,
-           event->serial, focus_details[event->detail], focus_modes[event->mode], foreground );
 
     /* in virtual desktop mode or when keyboard is grabbed, release any cursor grab but keep the clipping rect */
     keyboard_grabbed = event->mode == NotifyGrab || event->mode == NotifyWhileGrabbed;
@@ -1085,6 +1099,7 @@ static BOOL X11DRV_Expose( HWND hwnd, XEvent *xev )
     else pos = root_to_virtual_screen( event->x, event->y );
 
     if (!(data = get_win_data( hwnd ))) return FALSE;
+    window_clear_padding( data );
 
     clear_emulated_fullscreen_padding( data );
 
@@ -1114,7 +1129,11 @@ static BOOL X11DRV_Expose( HWND hwnd, XEvent *xev )
 
     release_win_data( data );
 
+<<<<<<< HEAD
+    NtUserExposeWindowSurface( hwnd, flags, &rect );
+=======
     NtUserExposeWindowSurface( hwnd, flags, &rect, NtUserGetWinMonitorDpi( hwnd, MDT_WINE_RAW_DPI ) );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     return TRUE;
 }
 

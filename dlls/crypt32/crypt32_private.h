@@ -31,6 +31,19 @@ BOOL cng_prepare_signature(const char *alg_oid, BYTE *encoded_sig, DWORD encoded
  * NULL on failure. */
 WCHAR *CRYPT32_AllocateUniqueContainerName(void);
 
+<<<<<<< HEAD
+/* Encodes attributes as a SET OF while preserving the order in which they
+ * appear in attributes->rgAttr, rather than sorting them into DER order.
+ * Needed when hashing PKCS#7 authenticated attributes in order to verify a
+ * signature: the signature covers the attributes exactly as the signer
+ * encoded them, and that encoding is not required to be canonical.
+ * On success *pbEncoded is LocalAlloc'd and the caller frees it.
+ */
+BOOL CRYPT_AsnEncodePKCSAttributesUnsorted(const CRYPT_ATTRIBUTES *attributes,
+ BYTE **pbEncoded, DWORD *pcbEncoded);
+
+=======
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 /* a few asn.1 tags we need */
 #define ASN_BOOL            (ASN_UNIVERSAL | ASN_PRIMITIVE | 0x01)
 #define ASN_BITSTRING       (ASN_UNIVERSAL | ASN_PRIMITIVE | 0x03)
@@ -488,6 +501,7 @@ struct open_cert_store_params
     CRYPT_DATA_BLOB *pfx;
     const WCHAR *password;
     cert_store_data_t *data_ret;
+    unsigned int *key_count_ret;
 };
 
 struct import_store_key_params
@@ -517,6 +531,17 @@ struct enum_root_certs_params
     DWORD *needed;
 };
 
+struct export_cert_store_params
+{
+    const BYTE *cert_data;
+    DWORD       cert_size;
+    const BYTE *key_blob;
+    DWORD       key_blob_size;
+    const WCHAR *password;
+    BYTE        *pfx_data;
+    DWORD       *pfx_size;
+};
+
 enum unix_funcs
 {
     unix_process_attach,
@@ -526,6 +551,7 @@ enum unix_funcs
     unix_import_store_cert,
     unix_close_cert_store,
     unix_enum_root_certs,
+    unix_export_cert_store,
     unix_funcs_count,
 };
 

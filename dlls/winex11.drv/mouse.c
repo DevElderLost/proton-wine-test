@@ -30,11 +30,25 @@
 #include <X11/Xlib.h>
 #include <X11/cursorfont.h>
 #include <stdarg.h>
+<<<<<<< HEAD
+
+/* we need both XInput.h and XInput2.h or neither */
+#if defined(HAVE_X11_EXTENSIONS_XINPUT2_H) && defined(HAVE_X11_EXTENSIONS_XINPUT_H)
+#include <X11/extensions/XInput.h>
+=======
 #ifdef HAVE_X11_EXTENSIONS_XINPUT_H
 #include <X11/extensions/XInput.h>
 #endif
 #ifdef HAVE_X11_EXTENSIONS_XINPUT2_H
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 #include <X11/extensions/XInput2.h>
+#else
+#ifdef HAVE_X11_EXTENSIONS_XINPUT_H
+#undef HAVE_X11_EXTENSIONS_XINPUT_H
+#endif
+#ifdef HAVE_X11_EXTENSIONS_XINPUT2_H
+#undef HAVE_X11_EXTENSIONS_XINPUT2_H
+#endif
 #endif
 
 #ifdef SONAME_LIBXCURSOR
@@ -43,7 +57,6 @@ static void *xcursor_handle;
 # define MAKE_FUNCPTR(f) static typeof(f) * p##f
 MAKE_FUNCPTR(XcursorImageCreate);
 MAKE_FUNCPTR(XcursorImageDestroy);
-MAKE_FUNCPTR(XcursorImageLoadCursor);
 MAKE_FUNCPTR(XcursorImagesCreate);
 MAKE_FUNCPTR(XcursorImagesDestroy);
 MAKE_FUNCPTR(XcursorImagesLoadCursor);
@@ -138,6 +151,9 @@ MAKE_FUNCPTR(XIFreeDeviceInfo);
 MAKE_FUNCPTR(XIQueryDevice);
 MAKE_FUNCPTR(XIQueryVersion);
 MAKE_FUNCPTR(XISelectEvents);
+MAKE_FUNCPTR(XOpenDevice);
+MAKE_FUNCPTR(XCloseDevice);
+MAKE_FUNCPTR(XGetDeviceButtonMapping);
 #undef MAKE_FUNCPTR
 #endif
 
@@ -167,7 +183,6 @@ void X11DRV_Xcursor_Init(void)
 
     LOAD_FUNCPTR(XcursorImageCreate);
     LOAD_FUNCPTR(XcursorImageDestroy);
-    LOAD_FUNCPTR(XcursorImageLoadCursor);
     LOAD_FUNCPTR(XcursorImagesCreate);
     LOAD_FUNCPTR(XcursorImagesDestroy);
     LOAD_FUNCPTR(XcursorImagesLoadCursor);
@@ -306,6 +321,60 @@ void X11DRV_InitMouse( Display *display )
 
 
 #ifdef HAVE_X11_EXTENSIONS_XINPUT2_H
+
+struct mouse_button_mapping
+{
+    int deviceid;
+    unsigned int button_count;
+    unsigned char buttons[256];
+};
+
+static struct mouse_button_mapping *pointer_mapping;
+static struct mouse_button_mapping *device_mapping;
+
+void x11drv_init_mouse( Display *display )
+{
+    struct mouse_button_mapping *tmp;
+
+    if (!(tmp = malloc( sizeof(*tmp) )))
+    {
+        WARN("Unable to allocate device mapping.\n");
+        return;
+    }
+
+    tmp->button_count = ARRAY_SIZE( tmp->buttons );
+    tmp->button_count = XGetPointerMapping( display, tmp->buttons, tmp->button_count );
+
+    free( InterlockedExchangePointer( (void**)&pointer_mapping, tmp ) );
+}
+
+static void update_device_mapping( Display *display, int deviceid )
+{
+    struct mouse_button_mapping *tmp;
+    XDevice *device;
+
+    if (!deviceid || !(device = pXOpenDevice( display, deviceid )))
+    {
+        WARN( "Unable to open cursor device %d\n", deviceid );
+        return;
+    }
+
+    if (!(tmp = malloc( sizeof(*tmp) )))
+    {
+        WARN( "Unable to allocate device mapping.\n" );
+        pXCloseDevice( display, device );
+        return;
+    }
+
+    tmp->deviceid = deviceid;
+    tmp->button_count = ARRAY_SIZE( tmp->buttons );
+    tmp->button_count = pXGetDeviceButtonMapping( display, device, tmp->buttons, tmp->button_count );
+
+    free( InterlockedExchangePointer( (void**)&device_mapping, tmp ) );
+
+    pXCloseDevice( display, device );
+}
+
 /***********************************************************************
  *              update_relative_valuators
  */
@@ -336,6 +405,8 @@ static void update_relative_valuators( XIAnyClassInfo **classes, int num_classes
 
     thread_data->x_valuator.value = 0;
     thread_data->y_valuator.value = 0;
+    thread_data->raw_x = 0;
+    thread_data->raw_y = 0;
 }
 
 
@@ -350,11 +421,26 @@ void x11drv_xinput2_enable( Display *display, Window window )
 
     if (!xinput2_available) return;
 
+    if (window == DefaultRootWindow( display ))
+    {
+        struct x11drv_thread_data *data = x11drv_thread_data();
+        TRACE( "Incrementing root_window_users to %d\n", data->root_window_users + 1 );
+        if (data->root_window_users++) return;
+        XISetMask( data->root_mask, XI_RawMotion );
+        pXISelectEvents( data->display, DefaultRootWindow( data->display ), &data->root_events, 1 );
+        return;
+    }
+
     mask.mask     = mask_bits;
     mask.mask_len = sizeof(mask_bits);
     mask.deviceid = XIAllMasterDevices;
     memset( mask_bits, 0, sizeof(mask_bits) );
 
+<<<<<<< HEAD
+    XISetMask( mask_bits, XI_TouchBegin );
+    XISetMask( mask_bits, XI_TouchUpdate );
+    XISetMask( mask_bits, XI_TouchEnd );
+=======
     if (window == DefaultRootWindow( display ))
     {
         XISetMask( mask_bits, XI_DeviceChanged );
@@ -371,6 +457,7 @@ void x11drv_xinput2_enable( Display *display, Window window )
             XISetMask( mask_bits, XI_RawTouchEnd );
         }
     }
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     pXISelectEvents( display, window, &mask, 1 );
 }
@@ -388,13 +475,20 @@ void x11drv_xinput2_disable( Display *display, Window window )
     if (!xinput2_available) return;
     if (thread_data->xinput2_rawinput) return;
 
+    if (window == DefaultRootWindow( display ))
+    {
+        struct x11drv_thread_data *data = x11drv_thread_data();
+        TRACE( "Decrementing root_window_users to %d\n", data->root_window_users - 1 );
+        if (--data->root_window_users) return;
+        XIClearMask( data->root_mask, XI_RawMotion );
+        pXISelectEvents( data->display, DefaultRootWindow( data->display ), &data->root_events, 1 );
+        return;
+    }
+
     mask.mask     = mask_bits;
     mask.mask_len = sizeof(mask_bits);
     mask.deviceid = XIAllMasterDevices;
     memset( mask_bits, 0, sizeof(mask_bits) );
-
-    if (window == DefaultRootWindow( display ))
-        XISetMask( mask_bits, XI_DeviceChanged );
 
     pXISelectEvents( display, window, &mask, 1 );
 }
@@ -405,9 +499,7 @@ void x11drv_xinput2_disable( Display *display, Window window )
  */
 void x11drv_xinput2_init( struct x11drv_thread_data *data )
 {
-    unsigned char mask_bits[XIMaskLen(XI_LASTEVENT)];
     int major = 2, minor = 2;
-    XIEventMask mask;
     int count;
 
     if (!xinput2_available || pXIQueryVersion( data->display, &major, &minor ))
@@ -417,12 +509,12 @@ void x11drv_xinput2_init( struct x11drv_thread_data *data )
         return;
     }
 
-    mask.mask     = mask_bits;
-    mask.mask_len = sizeof(mask_bits);
-    mask.deviceid = XIAllMasterDevices;
-    memset( mask_bits, 0, sizeof(mask_bits) );
-    XISetMask( mask_bits, XI_DeviceChanged );
-    pXISelectEvents( data->display, DefaultRootWindow( data->display ), &mask, 1 );
+    data->root_events.deviceid = XIAllMasterDevices;
+    data->root_events.mask_len = sizeof(data->root_mask);
+    data->root_events.mask = data->root_mask;
+
+    XISetMask( data->root_mask, XI_DeviceChanged );
+    pXISelectEvents( data->display, DefaultRootWindow( data->display ), &data->root_events, 1 );
 
     if (!pXIGetClientPointer( data->display, None, &data->xinput2_pointer ))
         WARN( "Failed to get xinput2 master pointer device\n" );
@@ -437,6 +529,10 @@ void x11drv_xinput2_init( struct x11drv_thread_data *data )
 }
 
 #else /* HAVE_X11_EXTENSIONS_XINPUT2_H */
+
+void x11drv_init_mouse( Display *display )
+{
+}
 
 void x11drv_xinput2_enable( Display *display, Window window )
 {
@@ -485,8 +581,11 @@ static BOOL grab_clipping_window( const RECT *clip )
         return TRUE;
     }
 
-    /* enable XInput2 unless we are already clipping */
-    if (!data->clipping_cursor) x11drv_xinput2_enable( data->display, DefaultRootWindow( data->display ) );
+    if (!data->clipping_cursor)
+    {
+        XISetMask( data->root_mask, XI_ButtonPress );
+        pXISelectEvents( data->display, DefaultRootWindow( data->display ), &data->root_events, 1 );
+    }
 
     TRACE( "clipping to %s win %lx\n", wine_dbgstr_rect(clip), clip_window );
 
@@ -517,11 +616,7 @@ static BOOL grab_clipping_window( const RECT *clip )
 
     set_window_cursor( clip_window, cursor );
 
-    if (!clipping_cursor)
-    {
-        x11drv_xinput2_disable( data->display, DefaultRootWindow( data->display ) );
-        return FALSE;
-    }
+    if (!clipping_cursor) return FALSE;
     clip_rect = *clip;
     data->clipping_cursor = TRUE;
     return TRUE;
@@ -548,7 +643,11 @@ void ungrab_clipping_window(void)
     if (clipping_cursor) XUngrabPointer( data->display, CurrentTime );
     clipping_cursor = FALSE;
     data->clipping_cursor = FALSE;
-    x11drv_xinput2_disable( data->display, DefaultRootWindow( data->display ) );
+
+#ifdef HAVE_X11_EXTENSIONS_XINPUT2_H
+    XIClearMask( data->root_mask, XI_ButtonPress );
+    pXISelectEvents( data->display, DefaultRootWindow( data->display ), &data->root_events, 1 );
+#endif
 }
 
 /***********************************************************************
@@ -577,61 +676,64 @@ static BOOL is_old_motion_event( unsigned long serial )
 }
 
 
-/***********************************************************************
- *		map_event_coords
- *
- * Map the input event coordinates so they're relative to the desktop.
- */
-static void map_event_coords( HWND hwnd, Window window, Window event_root, int x_root, int y_root, INPUT *input )
+/* Map the input event coordinates so they're relative to the desktop. */
+static POINT map_event_coords( HWND hwnd, Window window, Window event_root, POINT root, POINT src )
 {
     struct x11drv_thread_data *thread_data;
     struct x11drv_win_data *data;
-    POINT pt = { input->mi.dx, input->mi.dy };
+    POINT dst = src;
 
-    TRACE( "hwnd %p, window %lx, event_root %lx, x_root %d, y_root %d, input %p\n", hwnd, window, event_root,
-           x_root, y_root, input );
+    TRACE( "hwnd %p, window %lx, event_root %lx, root %s, src %s\n", hwnd, window, event_root,
+           wine_dbgstr_point( &root ), wine_dbgstr_point( &src ) );
 
+<<<<<<< HEAD
+    if (window == root_window) dst = root_to_virtual_screen( src.x, src.y );
+    else if (event_root == root_window) dst = root_to_virtual_screen( root.x, root.y );
+=======
     if (window == root_window) pt = root_to_virtual_screen( pt.x, pt.y );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     else if (!hwnd)
     {
         thread_data = x11drv_thread_data();
-        if (!thread_data->clipping_cursor) return;
-        if (thread_data->clip_window != window) return;
-        pt.x += clip_rect.left;
-        pt.y += clip_rect.top;
+        if (!thread_data->clipping_cursor) return dst;
+        if (thread_data->clip_window != window) return dst;
+        dst.x += clip_rect.left;
+        dst.y += clip_rect.top;
     }
     else if ((data = get_win_data( hwnd )))
     {
         if (window == data->client_window)
         {
-            pt.x += data->rects.client.left;
-            pt.y += data->rects.client.top;
+            dst.x += data->rects.client.left;
+            dst.y += data->rects.client.top;
         }
         else
         {
-            pt.x += data->rects.visible.left;
-            pt.y += data->rects.visible.top;
+            dst.x += data->rects.visible.left;
+            dst.y += data->rects.visible.top;
         }
         release_win_data( data );
     }
 
-    TRACE( "mapped %s to %s\n", wine_dbgstr_point( (POINT *)&input->mi.dx ), wine_dbgstr_point( &pt ) );
-
-    input->mi.dx = pt.x;
-    input->mi.dy = pt.y;
+    TRACE( "mapped %s to %s\n", wine_dbgstr_point( &src ), wine_dbgstr_point( &dst ) );
+    return dst;
 }
 
-/***********************************************************************
- *		send_mouse_input
- *
- * Update the various window states on a mouse event.
- */
-static void send_mouse_input( HWND hwnd, Window window, unsigned int state, INPUT *input )
+static void send_mouse_input( HWND hwnd, POINT pos, UINT flags, UINT data, UINT time, const struct raw_mouse *raw )
 {
-    struct x11drv_win_data *data;
+    INPUT input = { .type = INPUT_MOUSE };
 
-    input->type = INPUT_MOUSE;
+    if ((flags & MOUSEEVENTF_ABSOLUTE) || pos.x || pos.y) flags |= MOUSEEVENTF_MOVE;
 
+<<<<<<< HEAD
+    input.mi.dx = pos.x;
+    input.mi.dy = pos.y;
+    input.mi.dwFlags = flags;
+    input.mi.mouseData = data;
+    input.mi.time = time;
+
+    NtUserSendHardwareInput( hwnd, SEND_HWMSG_RAWINPUT, &input, (LPARAM)raw );
+=======
     if (!hwnd)
     {
         struct x11drv_thread_data *thread_data = x11drv_thread_data();
@@ -661,6 +763,7 @@ static void send_mouse_input( HWND hwnd, Window window, unsigned int state, INPU
     }
 
     NtUserSendHardwareInput( hwnd, SEND_HWMSG_NO_RAW, input, 0 );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 #ifdef SONAME_LIBXCURSOR
@@ -1002,7 +1105,7 @@ static int fallback_cmp( const void *key, const void *member )
 
 static int find_fallback_shape( const char *name )
 {
-    struct cursor_font_fallback *fallback;
+    const struct cursor_font_fallback *fallback;
 
     if ((fallback = bsearch( name, fallbacks, ARRAY_SIZE( fallbacks ),
                              sizeof(*fallback), fallback_cmp )))
@@ -1544,17 +1647,22 @@ void move_resize_window( HWND hwnd, int dir, POINT pos )
     /* try to detect the end of the size/move by polling for the mouse button to be released */
     /* (some apps don't like it if we return before the size/move is done) */
 
-    if (!button) return;
+    if (!button--) return;
     send_message( hwnd, WM_ENTERSIZEMOVE, 0, 0 );
 
     for (;;)
     {
         MSG msg;
-        INPUT input;
         int x, y, rootX, rootY;
+        UINT flags = button_up_flags[button];
 
         if (!XQueryPointer( display, root_window, &root, &child, &rootX, &rootY, &x, &y, &xstate )) break;
 
+<<<<<<< HEAD
+        if (!(xstate & (Button1Mask << button))) /* fake a button release event */
+            send_mouse_input( hwnd, root_to_virtual_screen( x, y ), MOUSEEVENTF_ABSOLUTE | flags,
+                              button_up_data[button], NtGetTickCount(), NULL );
+=======
         if (!(xstate & (Button1Mask << (button - 1))))
         {
             /* fake a button release event */
@@ -1568,6 +1676,7 @@ void move_resize_window( HWND hwnd, int dir, POINT pos )
             input.mi.dwExtraInfo = 0;
             NtUserSendHardwareInput( hwnd, SEND_HWMSG_NO_RAW, &input, 0 );
         }
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
         while (NtUserPeekMessage( &msg, 0, 0, 0, PM_REMOVE ))
         {
@@ -1578,7 +1687,7 @@ void move_resize_window( HWND hwnd, int dir, POINT pos )
             }
         }
 
-        if (!(xstate & (Button1Mask << (button - 1)))) break;
+        if (!(xstate & (Button1Mask << button))) break;
         NtUserMsgWaitForMultipleObjectsEx( 0, NULL, 100, QS_ALLINPUT, 0 );
     }
 
@@ -1593,20 +1702,14 @@ void move_resize_window( HWND hwnd, int dir, POINT pos )
 BOOL X11DRV_ButtonPress( HWND hwnd, XEvent *xev )
 {
     XButtonEvent *event = &xev->xbutton;
-    int buttonNum = event->button - 1;
+    UINT button = event->button - 1, flags, time = EVENT_x11_time_to_win32_time( event->time );
+    POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
     struct x11drv_win_data *data;
-    INPUT input;
 
-    if (buttonNum >= NB_BUTTONS) return FALSE;
+    if (button >= NB_BUTTONS) return FALSE;
+    flags = button_down_flags[button];
 
-    TRACE( "hwnd %p/%lx button %u pos %d,%d\n", hwnd, event->window, buttonNum, event->x, event->y );
-
-    input.mi.dx          = event->x;
-    input.mi.dy          = event->y;
-    input.mi.mouseData   = button_down_data[buttonNum];
-    input.mi.dwFlags     = button_down_flags[buttonNum] | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE;
-    input.mi.time        = EVENT_x11_time_to_win32_time( event->time );
-    input.mi.dwExtraInfo = 0;
+    TRACE( "hwnd %p/%lx button %u pos %s\n", hwnd, event->window, button, wine_dbgstr_point( &pt ) );
 
     if ((data = get_win_data( hwnd )))
     {
@@ -1614,8 +1717,8 @@ BOOL X11DRV_ButtonPress( HWND hwnd, XEvent *xev )
         release_win_data( data );
     }
 
-    map_event_coords( hwnd, event->window, event->root, event->x_root, event->y_root, &input );
-    send_mouse_input( hwnd, event->window, event->state, &input );
+    pt = map_event_coords( hwnd, event->window, event->root, root, pt );
+    send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE | flags, button_down_data[button], time, NULL );
     return TRUE;
 }
 
@@ -1626,22 +1729,15 @@ BOOL X11DRV_ButtonPress( HWND hwnd, XEvent *xev )
 BOOL X11DRV_ButtonRelease( HWND hwnd, XEvent *xev )
 {
     XButtonEvent *event = &xev->xbutton;
-    int buttonNum = event->button - 1;
-    INPUT input;
+    UINT button = event->button - 1, flags, time = EVENT_x11_time_to_win32_time( event->time );
+    POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
 
-    if (buttonNum >= NB_BUTTONS || !button_up_flags[buttonNum]) return FALSE;
+    if (button >= NB_BUTTONS || !(flags = button_up_flags[button])) return FALSE;
 
-    TRACE( "hwnd %p/%lx button %u pos %d,%d\n", hwnd, event->window, buttonNum, event->x, event->y );
+    TRACE( "hwnd %p/%lx button %u pos %s\n", hwnd, event->window, button, wine_dbgstr_point( &pt ) );
 
-    input.mi.dx          = event->x;
-    input.mi.dy          = event->y;
-    input.mi.mouseData   = button_up_data[buttonNum];
-    input.mi.dwFlags     = button_up_flags[buttonNum] | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE;
-    input.mi.time        = EVENT_x11_time_to_win32_time( event->time );
-    input.mi.dwExtraInfo = 0;
-
-    map_event_coords( hwnd, event->window, event->root, event->x_root, event->y_root, &input );
-    send_mouse_input( hwnd, event->window, event->state, &input );
+    pt = map_event_coords( hwnd, event->window, event->root, root, pt );
+    send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE | flags, button_up_data[button], time, NULL );
     return TRUE;
 }
 
@@ -1652,11 +1748,14 @@ BOOL X11DRV_ButtonRelease( HWND hwnd, XEvent *xev )
 BOOL X11DRV_MotionNotify( HWND hwnd, XEvent *xev )
 {
     XMotionEvent *event = &xev->xmotion;
-    INPUT input;
+    POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
+    UINT time = EVENT_x11_time_to_win32_time( event->time );
 
-    TRACE( "hwnd %p/%lx pos %d,%d is_hint %d serial %lu\n",
-           hwnd, event->window, event->x, event->y, event->is_hint, event->serial );
+    TRACE( "hwnd %p/%lx pos %s is_hint %d serial %lu\n", hwnd, event->window, wine_dbgstr_point( &pt ),
+           event->is_hint, event->serial );
 
+<<<<<<< HEAD
+=======
     input.mi.dx          = event->x;
     input.mi.dy          = event->y;
     input.mi.mouseData   = 0;
@@ -1664,13 +1763,15 @@ BOOL X11DRV_MotionNotify( HWND hwnd, XEvent *xev )
     input.mi.time        = EVENT_x11_time_to_win32_time( event->time );
     input.mi.dwExtraInfo = 0;
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     if (is_old_motion_event( event->serial ))
     {
         TRACE( "pos %d,%d old serial %lu, ignoring\n", event->x, event->y, event->serial );
         return FALSE;
     }
-    map_event_coords( hwnd, event->window, event->root, event->x_root, event->y_root, &input );
-    send_mouse_input( hwnd, event->window, event->state, &input );
+
+    pt = map_event_coords( hwnd, event->window, event->root, root, pt );
+    send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE, 0, time, NULL );
     return TRUE;
 }
 
@@ -1681,29 +1782,23 @@ BOOL X11DRV_MotionNotify( HWND hwnd, XEvent *xev )
 BOOL X11DRV_EnterNotify( HWND hwnd, XEvent *xev )
 {
     XCrossingEvent *event = &xev->xcrossing;
-    INPUT input;
+    POINT pt = { event->x, event->y }, root = { event->x_root, event->y_root };
+    UINT time = EVENT_x11_time_to_win32_time( event->time );
 
-    TRACE( "hwnd %p/%lx pos %d,%d detail %d\n", hwnd, event->window, event->x, event->y, event->detail );
+    TRACE( "hwnd %p/%lx pos %s detail %d\n", hwnd, event->window, wine_dbgstr_point( &pt ), event->detail );
 
     x11drv_thread_data()->keymapnotify_hwnd = hwnd;
 
-    if (hwnd == x11drv_thread_data()->grab_hwnd) return FALSE;
-
-    /* simulate a mouse motion event */
-    input.mi.dx          = event->x;
-    input.mi.dy          = event->y;
-    input.mi.mouseData   = 0;
-    input.mi.dwFlags     = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
-    input.mi.time        = EVENT_x11_time_to_win32_time( event->time );
-    input.mi.dwExtraInfo = 0;
+    if (hwnd == NtUserGetAncestor( get_capture_window(), GA_ROOT )) return FALSE;
 
     if (is_old_motion_event( event->serial ))
     {
         TRACE( "pos %d,%d old serial %lu, ignoring\n", event->x, event->y, event->serial );
         return FALSE;
     }
-    map_event_coords( hwnd, event->window, event->root, event->x_root, event->y_root, &input );
-    send_mouse_input( hwnd, event->window, event->state, &input );
+
+    pt = map_event_coords( hwnd, event->window, event->root, root, pt );
+    send_mouse_input( hwnd, pt, MOUSEEVENTF_ABSOLUTE, 0, time, NULL );
     return TRUE;
 }
 
@@ -1726,20 +1821,29 @@ static BOOL X11DRV_DeviceChanged( XGenericEventCookie *xev )
     return TRUE;
 }
 
+<<<<<<< HEAD
+static POINT map_raw_event_coords( XIRawEvent *event, POINT *raw )
+=======
 static BOOL map_raw_event_coords( XIRawEvent *event, INPUT *input, BOOL send_raw )
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 {
     struct x11drv_thread_data *thread_data = x11drv_thread_data();
     XIValuatorClassInfo *x = &thread_data->x_valuator, *y = &thread_data->y_valuator;
     const double *values = event->valuators.values, *raw_values = event->raw_values;
+<<<<<<< HEAD
+    double x_value = 0, y_value = 0, x_scale, y_scale;
+    POINT pt = { 0, 0 };
+=======
     const UINT absolute_flags = MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
     double x_raw = 0, y_raw = 0, x_value = 0, y_value = 0, x_scale, y_scale;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     RECT virtual_rect;
     int i;
 
-    if (x->number < 0 || y->number < 0) return FALSE;
-    if (!event->valuators.mask_len) return FALSE;
-    if (!xinput2_available) return FALSE;
-    if (event->deviceid != thread_data->xinput2_pointer) return FALSE;
+    if (x->number < 0 || y->number < 0) return pt;
+    if (!event->valuators.mask_len) return pt;
+    if (!xinput2_available) return pt;
+    if (event->deviceid != thread_data->xinput2_pointer) return pt;
 
     if (x->mode == XIModeRelative && y->mode == XIModeRelative)
         input->mi.dwFlags &= ~absolute_flags;
@@ -1761,14 +1865,26 @@ static BOOL map_raw_event_coords( XIRawEvent *event, INPUT *input, BOOL send_raw
         if (!XIMaskIsSet( event->valuators.mask, i )) continue;
         if (i == x->number)
         {
+<<<<<<< HEAD
+            thread_data->raw_x += *raw_values;
+            raw->x = round( thread_data->raw_x );
+            thread_data->raw_x -= raw->x;
+=======
             x_raw = *raw_values;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
             x_value = *values;
             if (x->mode == XIModeRelative) x->value += x_value * x_scale;
             else x->value = (x_value - x->min) * x_scale;
         }
         if (i == y->number)
         {
+<<<<<<< HEAD
+            thread_data->raw_y += *raw_values;
+            raw->y = round( thread_data->raw_y );
+            thread_data->raw_y -= raw->y;
+=======
             y_raw = *raw_values;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
             y_value = *values;
             if (y->mode == XIModeRelative) y->value += y_value * y_scale;
             else y->value = (y_value - y->min) * y_scale;
@@ -1777,6 +1893,14 @@ static BOOL map_raw_event_coords( XIRawEvent *event, INPUT *input, BOOL send_raw
         values++;
     }
 
+<<<<<<< HEAD
+    /* when not clipping cursor, we use MotionNotify for absolute mouse position */
+    if (!thread_data->clipping_cursor)
+    {
+        TRACE( "received raw frame %s\n", wine_dbgstr_point( raw ) );
+        x->value = y->value = 0;
+        return pt;
+=======
     if (input->mi.dwFlags & MOUSEEVENTF_ABSOLUTE)
     {
         input->mi.dx = round( x->value );
@@ -1819,9 +1943,20 @@ static BOOL map_raw_event_coords( XIRawEvent *event, INPUT *input, BOOL send_raw
                (int)input->mi.dx, (int)input->mi.dy );
         x->value -= input->mi.dx;
         y->value -= input->mi.dy;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     }
 
-    return TRUE;
+    pt.x = round( x->value );
+    pt.y = round( y->value );
+
+    TRACE( "event %f,%f value %f,%f input %s, raw %s\n", x_value, y_value, x->value, y->value,
+           wine_dbgstr_point( &pt ), wine_dbgstr_point( raw ) );
+
+    x->value -= pt.x;
+    y->value -= pt.y;
+
+    if (!pt.x && !pt.y) TRACE( "accumulating motion\n" );
+    return pt;
 }
 
 /***********************************************************************
@@ -1832,7 +1967,9 @@ static BOOL X11DRV_RawMotion( XGenericEventCookie *xev )
     struct x11drv_thread_data *thread_data = x11drv_thread_data();
     UINT flags = thread_data->xinput2_rawinput ? SEND_HWMSG_NO_MSG : SEND_HWMSG_NO_RAW;
     XIRawEvent *event = xev->data;
-    INPUT input;
+    UINT time = EVENT_x11_time_to_win32_time( event->time );
+    struct raw_mouse raw = { .count = 1 };
+    POINT pt;
 
     if (broken_rawevents && is_old_motion_event( xev->serial ))
     {
@@ -1840,6 +1977,48 @@ static BOOL X11DRV_RawMotion( XGenericEventCookie *xev )
         return FALSE;
     }
 
+<<<<<<< HEAD
+    pt = map_raw_event_coords( event, raw.data );
+    send_mouse_input( NULL, pt, 0, 0, time, &raw );
+    return TRUE;
+}
+
+/***********************************************************************
+ *           X11DRV_RawButtonEvent
+ */
+static BOOL X11DRV_RawButtonEvent( XGenericEventCookie *cookie )
+{
+    XIRawEvent *event = cookie->data;
+    struct x11drv_thread_data *thread_data = x11drv_thread_data();
+    UINT data, flags, time = EVENT_x11_time_to_win32_time( event->time );
+    struct raw_mouse raw = { .count = 1 };
+    int button = event->detail - 1;
+    POINT pt;
+
+    if (!device_mapping || device_mapping->deviceid != event->sourceid)
+        update_device_mapping( event->display, event->sourceid );
+    if (event->deviceid != thread_data->xinput2_pointer) return FALSE;
+
+    if (button >= 0 && device_mapping)  button = device_mapping->buttons[button] - 1;
+    if (button >= 0 && pointer_mapping) button = pointer_mapping->buttons[button] - 1;
+    if (button < 0 || button >= NB_BUTTONS) return FALSE;
+
+    if (event->evtype == XI_RawButtonRelease)
+    {
+        TRACE( "raw button %u (raw: %u) up\n", button, event->detail );
+        data = button_up_data[button];
+        flags = button_up_flags[button];
+    }
+    else
+    {
+        TRACE( "raw button %u (raw: %u) down\n", button, event->detail );
+        data = button_down_data[button];
+        flags = button_down_flags[button];
+    }
+
+    pt = map_raw_event_coords( event, raw.data );
+    send_mouse_input( NULL, pt, flags, data, time, &raw );
+=======
     input.type = INPUT_MOUSE;
     input.mi.mouseData   = 0;
     input.mi.dwFlags     = MOUSEEVENTF_MOVE;
@@ -1851,6 +2030,7 @@ static BOOL X11DRV_RawMotion( XGenericEventCookie *xev )
     if (!(input.mi.dwFlags & MOUSEEVENTF_MOVE)) return FALSE;
 
     NtUserSendHardwareInput( 0, flags, &input, 0 );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     return TRUE;
 }
 
@@ -1906,6 +2086,16 @@ static BOOL X11DRV_RawTouchEvent( HWND hwnd, XGenericEventCookie *xev )
 {
     struct x11drv_thread_data *thread_data = x11drv_thread_data();
     INPUT input = {.type = INPUT_HARDWARE};
+<<<<<<< HEAD
+    XIDeviceEvent *event = xev->data;
+    POINT pt = { event->event_x, event->event_y }, root = { event->root_x, event->root_y };
+    int flags = 0;
+    POINT pos;
+
+    pt = map_event_coords( hwnd, event->event, event->root, root, pt );
+    pos.x = pt.x * 65535 / (virtual.right - virtual.left);
+    pos.y = pt.y * 65535 / (virtual.bottom - virtual.top);
+=======
     XIRawEvent *event = xev->data;
     int flags = 0;
     POINT pos;
@@ -1916,6 +2106,7 @@ static BOOL X11DRV_RawTouchEvent( HWND hwnd, XGenericEventCookie *xev )
     if (!(input.mi.dwFlags & MOUSEEVENTF_ABSOLUTE)) return FALSE;
     pos.x = input.mi.dx;
     pos.y = input.mi.dy;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     switch (event->evtype)
     {
@@ -1971,6 +2162,11 @@ void x11drv_xinput2_load(void)
     LOAD_FUNCPTR(XIQueryDevice);
     LOAD_FUNCPTR(XIQueryVersion);
     LOAD_FUNCPTR(XISelectEvents);
+<<<<<<< HEAD
+    LOAD_FUNCPTR(XOpenDevice);
+    LOAD_FUNCPTR(XCloseDevice);
+    LOAD_FUNCPTR(XGetDeviceButtonMapping);
+=======
 #endif
 
 #ifdef HAVE_X11_EXTENSIONS_XINPUT_H
@@ -1979,6 +2175,7 @@ void x11drv_xinput2_load(void)
     LOAD_FUNCPTR(XGetDeviceButtonMapping);
 #endif
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 #undef LOAD_FUNCPTR
 
     xinput2_available = XQueryExtension( gdi_display, "XInputExtension", &xinput2_opcode, &event, &error );
@@ -2018,11 +2215,18 @@ BOOL X11DRV_GenericEvent( HWND hwnd, XEvent *xev )
     case XI_RawButtonRelease:
         ret = X11DRV_RawButtonEvent( event );
         break;
+<<<<<<< HEAD
+    case XI_TouchBegin:
+    case XI_TouchUpdate:
+    case XI_TouchEnd:
+        ret = X11DRV_TouchEvent( hwnd, event );
+=======
 
     case XI_RawTouchBegin:
     case XI_RawTouchUpdate:
     case XI_RawTouchEnd:
         ret = X11DRV_RawTouchEvent( hwnd, event );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         break;
 
     default:

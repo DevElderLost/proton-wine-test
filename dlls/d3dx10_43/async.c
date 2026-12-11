@@ -308,6 +308,8 @@ static ID3DX10DataProcessorVtbl texture_processor_vtbl =
     texture_processor_Destroy
 };
 
+<<<<<<< HEAD
+=======
 struct srv_processor
 {
     ID3DX10DataProcessor ID3DX10DataProcessor_iface;
@@ -383,6 +385,7 @@ HRESULT WINAPI D3DX10CompileFromMemory(const char *data, SIZE_T data_size, const
             sflags, eflags, shader, error_messages);
 }
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 HRESULT WINAPI D3DX10CreateEffectPoolFromFileA(const char *filename, const D3D10_SHADER_MACRO *defines,
         ID3D10Include *include, const char *profile, UINT hlslflags, UINT fxflags, ID3D10Device *device,
         ID3DX10ThreadPump *pump, ID3D10EffectPool **effectpool, ID3D10Blob **errors, HRESULT *hresult)
@@ -442,6 +445,9 @@ HRESULT WINAPI D3DX10CreateAsyncFileLoaderA(const char *filename, ID3DX10DataLoa
 
     len = MultiByteToWideChar(CP_ACP, 0, filename, -1, NULL, 0);
     filename_w = malloc(len * sizeof(*filename_w));
+    if (!filename_w)
+        return E_OUTOFMEMORY;
+
     MultiByteToWideChar(CP_ACP, 0, filename, -1, filename_w, len);
 
     hr = D3DX10CreateAsyncFileLoaderW(filename_w, loader);

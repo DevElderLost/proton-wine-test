@@ -1,0 +1,239 @@
+# Konflik rebase proton_11.0-3 -> wine-11.23
+
+Cari marker: grep -rln '^<<<<<<< ' --include='*' .
+
+## File konflik yang harus di-resolve manual (jumlah hunk)
+- 58 `dlls/opengl32/unix_thunks.c`
+- 44 `dlls/win32u/opengl.c`
+- 23 `dlls/opengl32/unix_wgl.c`
+- 20 `dlls/win32u/vulkan.c`
+- 18 `dlls/ntdll/unix/signal_arm64.c`
+- 16 `dlls/ntdll/unix/virtual.c`
+- 15 `dlls/winex11.drv/mouse.c`
+- 13 `dlls/winex11.drv/window.c`
+- 12 `dlls/xinput1_3/main.c`
+- 12 `dlls/win32u/sysparams.c`
+- 11 `tools/makedep.c`
+- 11 `dlls/ddraw/surface.c`
+- 10 `dlls/winevulkan/make_vulkan`
+- 10 `dlls/d3dx9_36/d3dx_helpers.c`
+- 9 `server/queue.c`
+- 9 `dlls/opengl32/make_opengl`
+- 8 `dlls/winex11.drv/init.c`
+- 8 `dlls/ntdll/signal_arm64ec.c`
+- 8 `dlls/msctf/threadmgr.c`
+- 8 `configure.ac`
+- 7 `dlls/win32u/window.c`
+- 7 `dlls/win32u/win32u_private.h`
+- 7 `dlls/ntdll/unix/signal_x86_64.c`
+- 7 `dlls/ntdll/unix/loader.c`
+- 6 `server/protocol.def`
+- 6 `dlls/winegstreamer/wm_reader.c`
+- 6 `dlls/win32u/dce.c`
+- 6 `dlls/win32u/d3dkmt.c`
+- 6 `dlls/ntdll/unix/unix_private.h`
+- 6 `dlls/ntdll/unix/thread.c`
+- 6 `dlls/msvproc/video_processor.c`
+- 6 `dlls/d3dx11_43/texture.c`
+- 5 `dlls/winex11.drv/opengl.c`
+- 5 `dlls/winex11.drv/keyboard.c`
+- 5 `dlls/winex11.drv/event.c`
+- 5 `dlls/win32u/message.c`
+- 5 `dlls/win32u/input.c`
+- 5 `dlls/win32u/clipping.c`
+- 5 `dlls/ntdll/unix/signal_i386.c`
+- 5 `dlls/mf/clock.c`
+- 5 `dlls/d3dx10_43/texture.c`
+- 4 `server/registry.c`
+- 4 `include/wine/opengl_driver.h`
+- 4 `dlls/win32u/dc.c`
+- 4 `dlls/ntdll/unwind.h`
+- 4 `dlls/ntdll/unix/system.c`
+- 4 `dlls/nsiproxy.sys/icmp_echo.c`
+- 4 `dlls/jscript/function.c`
+- 4 `dlls/d3dx9_36/d3dx_helpers.h`
+- 3 `server/mapping.c`
+- 3 `dlls/winex11.drv/x11drv_main.c`
+- 3 `dlls/winepulse.drv/pulse.c`
+- 3 `dlls/win32u/mapping.c`
+- 3 `dlls/ntdll/unix/server.c`
+- 3 `dlls/kernelbase/version.c`
+- 3 `dlls/kernelbase/kernelbase.rgs`
+- 3 `dlls/dsound/dsound.c`
+- 3 `dlls/bcrypt/bcrypt_main.c`
+- 2 `server/window.c`
+- 2 `server/named_pipe.c`
+- 2 `server/d3dkmt.c`
+- 2 `programs/cmd/wcmdmain.c`
+- 2 `include/winnt.h`
+- 2 `dlls/winmm/joystick.c`
+- 2 `dlls/wininet/utility.c`
+- 2 `dlls/wininet/netconnection.c`
+- 2 `dlls/wininet/internet.h`
+- 2 `dlls/wininet/http.c`
+- 2 `dlls/wininet/ftp.c`
+- 2 `dlls/winex11.drv/x11drv.h`
+- 2 `dlls/winex11.drv/vulkan.c`
+- 2 `dlls/winegstreamer/wg_parser.c`
+- 2 `dlls/winegstreamer/quartz_parser.c`
+- 2 `dlls/winegstreamer/gst_private.h`
+- 2 `dlls/windows.media.speech/synthesizer.c`
+- 2 `dlls/win32u/ntgdi_private.h`
+- 2 `dlls/setupapi/devinst.c`
+- 2 `dlls/rsaenh/implglue.h`
+- 2 `dlls/quartz/filtergraph.c`
+- 2 `dlls/opengl32/thunks.c`
+- 2 `dlls/ntdll/unix/env.c`
+- 2 `dlls/ntdll/ntdll.spec`
+- 2 `dlls/nsiproxy.sys/device.c`
+- 2 `dlls/msvcrt/file.c`
+- 2 `dlls/mshtml/htmlwindow.c`
+- 2 `dlls/mshtml/dispex.c`
+- 2 `dlls/mf/session.c`
+- 2 `dlls/jscript/jsdisp.idl`
+- 2 `dlls/jscript/dispex.c`
+- 2 `dlls/dinput/joystick_hid.c`
+- 2 `dlls/comctl32_v6/static.c`
+- 2 `dlls/advapi32/advapi.c`
+- 1 `server/winstation.c`
+- 1 `server/user.h`
+- 1 `server/file.c`
+- 1 `programs/winemenubuilder/winemenubuilder.c`
+- 1 `programs/winedbg/winedbg.c`
+- 1 `programs/winedbg/debugger.h`
+- 1 `programs/wineboot/Makefile.in`
+- 1 `programs/cmd/wcmd.h`
+- 1 `programs/cmd/cmd.rc`
+- 1 `programs/cmd/builtins.c`
+- 1 `po/pl.po`
+- 1 `po/nl.po`
+- 1 `po/lt.po`
+- 1 `po/ko.po`
+- 1 `po/ka.po`
+- 1 `loader/wine.inf.in`
+- 1 `include/winternl.h`
+- 1 `include/wine/wined3d.h`
+- 1 `include/wine/vulkan_driver.h`
+- 1 `include/wine/gdi_driver.h`
+- 1 `include/ntuser.h`
+- 1 `include/mfmediaengine.idl`
+- 1 `include/iphlpapi.h`
+- 1 `include/appmodel.h`
+- 1 `dlls/xaudio2_9/Makefile.in`
+- 1 `dlls/xapofx1_3/Makefile.in`
+- 1 `dlls/xapofx1_1/Makefile.in`
+- 1 `dlls/wow64/process.c`
+- 1 `dlls/wininet/internet.c`
+- 1 `dlls/winhttp/net.c`
+- 1 `dlls/winex11.drv/xrender.c`
+- 1 `dlls/winex11.drv/graphics.c`
+- 1 `dlls/winewayland.drv/vulkan.c`
+- 1 `dlls/winewayland.drv/opengl.c`
+- 1 `dlls/winevulkan/loader.c`
+- 1 `dlls/winepulse.drv/Makefile.in`
+- 1 `dlls/winemac.drv/window.c`
+- 1 `dlls/winemac.drv/vulkan.c`
+- 1 `dlls/winemac.drv/opengl.c`
+- 1 `dlls/winegstreamer/winegstreamer.spec`
+- 1 `dlls/winegstreamer/unixlib.h`
+- 1 `dlls/winegstreamer/mfplat.c`
+- 1 `dlls/winegstreamer/media_source.c`
+- 1 `dlls/winegstreamer/main.c`
+- 1 `dlls/winegstreamer/Makefile.in`
+- 1 `dlls/winedmo/unix_demuxer.c`
+- 1 `dlls/wined3d/swapchain.c`
+- 1 `dlls/wined3d/surface.c`
+- 1 `dlls/winebus.sys/main.c`
+- 1 `dlls/winebus.sys/bus_udev.c`
+- 1 `dlls/winebus.sys/bus_sdl.c`
+- 1 `dlls/windows.gaming.input/provider.c`
+- 1 `dlls/win32u/ntuser_private.h`
+- 1 `dlls/win32u/bitmap.c`
+- 1 `dlls/webservices/Makefile.in`
+- 1 `dlls/wbemprox/builtin.c`
+- 1 `dlls/vulkan-1/Makefile.in`
+- 1 `dlls/user32/user32.spec`
+- 1 `dlls/user32/misc.c`
+- 1 `dlls/secur32/lsass.idl`
+- 1 `dlls/rsaenh/rsaenh.c`
+- 1 `dlls/quartz/window.c`
+- 1 `dlls/opengl32/unix_thunks.h`
+- 1 `dlls/opengl32/unix_private.h`
+- 1 `dlls/ntdll/unix/sync.c`
+- 1 `dlls/ntdll/unix/signal_arm.c`
+- 1 `dlls/ntdll/unix/file.c`
+- 1 `dlls/ntdll/path.c`
+- 1 `dlls/ntdll/loader.c`
+- 1 `dlls/nsiproxy.sys/unix_private.h`
+- 1 `dlls/nsiproxy.sys/nsi.c`
+- 1 `dlls/mshtml/mshtml_private.h`
+- 1 `dlls/mountmgr.sys/mountmgr.c`
+- 1 `dlls/mmdevapi/main.c`
+- 1 `dlls/mmdevapi/client.c`
+- 1 `dlls/mfreadwrite/reader.c`
+- 1 `dlls/mf/mf_private.h`
+- 1 `dlls/mf/mf.rgs`
+- 1 `dlls/mf/Makefile.in`
+- 1 `dlls/kernelbase/process.c`
+- 1 `dlls/jscript/enumerator.c`
+- 1 `dlls/imm32/ime.c`
+- 1 `dlls/hidclass.sys/pnp.c`
+- 1 `dlls/gdiplus/graphics.c`
+- 1 `dlls/dwrite/analyzer.c`
+- 1 `dlls/dsound/primary.c`
+- 1 `dlls/dsound/dsound_private.h`
+- 1 `dlls/dsound/capture.c`
+- 1 `dlls/dmime/dmime_private.h`
+- 1 `dlls/ddraw/ddraw_private.h`
+- 1 `dlls/d3dx11_43/dxhelpers.h`
+- 1 `dlls/d3dx11_43/d3dx11_43_main.c`
+- 1 `dlls/d3dx11_43/async.c`
+- 1 `dlls/d3dx10_43/sprite.c`
+- 1 `dlls/d3dx10_43/async.c`
+- 1 `dlls/crypt32/pfx.c`
+- 1 `dlls/crypt32/crypt32_private.h`
+- 1 `dlls/crypt32/Makefile.in`
+- 1 `dlls/bcrypt/Makefile.in`
+
+## Dihapus upstream di 11.23 tapi dimodif Proton (perubahan Proton DIBUANG, perlu port ulang)
+- `dlls/bcrypt/bcrypt_internal.h`
+- `dlls/bcrypt/gnutls.c`
+- `dlls/dsound/dsound_convert.c`
+- `dlls/winecrt0/arm64ec.c`
+- `dlls/winegstreamer/color_convert.c`
+- `dlls/winegstreamer/resampler.c`
+
+## Test yang diambil versi 11.23 (patch test Proton dibuang)
+- `dlls/bcrypt/tests/bcrypt.c`
+- `dlls/crypt32/tests/store.c`
+- `dlls/d3dx10_43/tests/d3dx10.c`
+- `dlls/d3dx11_43/tests/d3dx11.c`
+- `dlls/ddraw/tests/ddraw1.c`
+- `dlls/ddraw/tests/ddraw2.c`
+- `dlls/ddraw/tests/ddraw4.c`
+- `dlls/ddraw/tests/ddraw7.c`
+- `dlls/dinput/tests/joystick8.c`
+- `dlls/dsound/tests/capture.c`
+- `dlls/gdi32/tests/font.c`
+- `dlls/imm32/tests/imm32.c`
+- `dlls/jscript/tests/lang.js`
+- `dlls/kernel32/tests/loader.c`
+- `dlls/kernel32/tests/thread.c`
+- `dlls/kernel32/tests/version.c`
+- `dlls/mf/tests/mf.c`
+- `dlls/mf/tests/transform.c`
+- `dlls/mfmediaengine/tests/mfmediaengine.c`
+- `dlls/mfplat/tests/Makefile.in`
+- `dlls/mfplat/tests/mfplat.c`
+- `dlls/mshtml/tests/es5.js`
+- `dlls/ntdll/tests/directory.c`
+- `dlls/ntdll/tests/exception.c`
+- `dlls/ntdll/tests/info.c`
+- `dlls/ntdll/tests/path.c`
+- `dlls/quartz/tests/filtergraph.c`
+- `dlls/user32/tests/monitor.c`
+- `dlls/win32u/tests/d3dkmt.c`
+- `dlls/winhttp/tests/winhttp.c`
+- `dlls/wininet/tests/http.c`
+- `dlls/winmm/tests/mci.c`
+- `dlls/ws2_32/tests/sock.c`

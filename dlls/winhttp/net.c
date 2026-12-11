@@ -387,8 +387,46 @@ static DWORD netconn_negotiate( struct netconn *conn, WCHAR *hostname, CredHandl
         status = InitializeSecurityContextW(cred_handle, ctx, hostname, isc_req_flags, 0, 0, &in_desc,
                 0, NULL, &out_desc, &attrs, NULL);
         TRACE( "InitializeSecurityContext ret %#lx\n", status );
+<<<<<<< HEAD
+
+        if(status == SEC_E_OK) {
+            if(in_bufs[1].BufferType == SECBUFFER_EXTRA)
+                FIXME("SECBUFFER_EXTRA not supported\n");
+
+            status = QueryContextAttributesW(&ctx, SECPKG_ATTR_STREAM_SIZES, &conn->ssl_sizes);
+            if(status != SEC_E_OK) {
+                WARN("Could not get sizes\n");
+                break;
+            }
+
+            status = QueryContextAttributesW(&ctx, SECPKG_ATTR_REMOTE_CERT_CONTEXT, (void*)&cert);
+            if(status == SEC_E_OK) {
+                res = netconn_verify_cert(cert, hostname, security_flags, check_revocation, &conn->chain);
+                CertFreeCertificateContext(cert);
+                if(res != ERROR_SUCCESS) {
+                    WARN( "cert verify failed: %lu\n", res );
+                    break;
+                }
+            }else {
+                WARN("Could not get cert\n");
+                break;
+            }
+
+            conn->ssl_read_buf = malloc(conn->ssl_sizes.cbHeader + conn->ssl_sizes.cbMaximumMessage + conn->ssl_sizes.cbTrailer);
+            if(!conn->ssl_read_buf) {
+                res = ERROR_OUTOFMEMORY;
+                break;
+            }
+            conn->ssl_write_buf = malloc(conn->ssl_sizes.cbHeader + conn->ssl_sizes.cbMaximumMessage + conn->ssl_sizes.cbTrailer);
+            if(!conn->ssl_write_buf) {
+                res = ERROR_OUTOFMEMORY;
+                break;
+            }
+        }
+=======
         if(status == SEC_E_OK && in_bufs[1].BufferType == SECBUFFER_EXTRA)
             FIXME("SECBUFFER_EXTRA not supported\n");
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     }
 
     free(read_buf);
@@ -697,11 +735,6 @@ void netconn_cancel_io( struct netconn *conn )
     closesocket( socket );
 }
 
-ULONG netconn_query_data_available( struct netconn *conn )
-{
-    return conn->secure ? conn->peek_len : 0;
-}
-
 DWORD netconn_set_timeout( struct netconn *netconn, BOOL send, int value )
 {
     int opt = send ? SO_SNDTIMEO : SO_RCVTIMEO;
@@ -712,6 +745,11 @@ DWORD netconn_set_timeout( struct netconn *netconn, BOOL send, int value )
         return err;
     }
     return ERROR_SUCCESS;
+}
+
+BOOL netconn_is_valid( struct netconn *netconn )
+{
+    return netconn && netconn->socket != -1;
 }
 
 BOOL netconn_is_alive( struct netconn *netconn )
@@ -748,7 +786,7 @@ BOOL netconn_is_alive( struct netconn *netconn )
     return len == 1 || (len == -1 && err == WSAEWOULDBLOCK);
 }
 
-static DWORD resolve_hostname( const WCHAR *name, INTERNET_PORT port, struct sockaddr_storage *sa )
+static DWORD resolve_hostname( const WCHAR *name, INTERNET_PORT port, DWORD flags, struct sockaddr_storage *sa )
 {
     ADDRINFOW *res, hints;
     int ret;
@@ -758,6 +796,7 @@ static DWORD resolve_hostname( const WCHAR *name, INTERNET_PORT port, struct soc
      * their IPv6 addresses even though they have IPv6 addresses in the DNS.
      */
     hints.ai_family = AF_INET;
+    hints.ai_flags  = flags;
 
     ret = GetAddrInfoW( name, NULL, &hints, &res );
     if (ret != 0)
@@ -791,26 +830,25 @@ struct async_resolve
     LONG                     ref;
     WCHAR                   *hostname;
     INTERNET_PORT            port;
+    DWORD                    flags;
     struct sockaddr_storage  addr;
     DWORD                    result;
     HANDLE                   done;
 };
 
-static struct async_resolve *create_async_resolve( const WCHAR *hostname, INTERNET_PORT port )
+static struct async_resolve *create_async_resolve( const WCHAR *hostname, INTERNET_PORT port, DWORD flags )
 {
     struct async_resolve *ret;
 
-    if (!(ret = malloc(sizeof(*ret))))
-    {
-        ERR( "No memory.\n" );
-        return NULL;
-    }
+    if (!(ret = malloc( sizeof(*ret) + (wcslen(hostname) + 1) * sizeof(WCHAR) ))) return NULL;
+
     ret->ref = 1;
-    ret->hostname = wcsdup( hostname );
+    ret->hostname = (WCHAR *)(ret + 1);
+    wcscpy( ret->hostname, hostname );
     ret->port     = port;
+    ret->flags    = flags;
     if (!(ret->done = CreateEventW( NULL, FALSE, FALSE, NULL )))
     {
-        free( ret->hostname );
         free( ret );
         return NULL;
     }
@@ -821,7 +859,6 @@ static void async_resolve_release( struct async_resolve *async )
 {
     if (InterlockedDecrement( &async->ref )) return;
 
-    free( async->hostname );
     CloseHandle( async->done );
     free( async );
 }
@@ -830,21 +867,21 @@ static void CALLBACK resolve_proc( TP_CALLBACK_INSTANCE *instance, void *ctx )
 {
     struct async_resolve *async = ctx;
 
-    async->result = resolve_hostname( async->hostname, async->port, &async->addr );
+    async->result = resolve_hostname( async->hostname, async->port, async->flags, &async->addr );
     SetEvent( async->done );
     async_resolve_release( async );
 }
 
-DWORD netconn_resolve( WCHAR *hostname, INTERNET_PORT port, struct sockaddr_storage *addr, int timeout )
+DWORD netconn_resolve( const WCHAR *hostname, INTERNET_PORT port, DWORD flags, struct sockaddr_storage *addr, int timeout )
 {
     DWORD ret;
 
-    if (!timeout) ret = resolve_hostname( hostname, port, addr );
+    if (!timeout) ret = resolve_hostname( hostname, port, flags, addr );
     else
     {
         struct async_resolve *async;
 
-        if (!(async = create_async_resolve( hostname, port )))
+        if (!(async = create_async_resolve( hostname, port, flags )))
             return ERROR_OUTOFMEMORY;
 
         InterlockedIncrement( &async->ref );

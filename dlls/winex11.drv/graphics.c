@@ -41,7 +41,6 @@
 #include <limits.h>
 
 #include "ntstatus.h"
-#define WIN32_NO_STATUS
 #include "windef.h"
 #include "winbase.h"
 #include "winreg.h"
@@ -302,9 +301,14 @@ void X11DRV_SetDeviceClipping( PHYSDEV dev, HRGN rgn, HRGN monitor_rgn )
 {
     X11DRV_PDEVICE *physDev = get_x11drv_dev( dev );
 
+<<<<<<< HEAD
+    physDev->region = monitor_rgn;
+    update_x11_clipping( physDev, monitor_rgn );
+=======
     if (physDev->region) NtGdiDeleteObjectApp( physDev->region );
     physDev->region = clone_gdi_region( monitor_rgn );
     update_x11_clipping( physDev, physDev->region );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 
@@ -1684,7 +1688,7 @@ void init_icm_profile(void)
 
     RtlInitUnicodeString( &name, fullname );
     InitializeObjectAttributes( &attr, &name, OBJ_CASE_INSENSITIVE, NULL, NULL );
-    status = NtCreateFile( &file, GENERIC_WRITE, &attr, &io, NULL, 0, 0, FILE_CREATE,
+    status = NtCreateFile( &file, GENERIC_WRITE | SYNCHRONIZE, &attr, &io, NULL, 0, 0, FILE_CREATE,
                            FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, NULL, 0 );
     if (!status)
     {

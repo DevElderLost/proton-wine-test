@@ -1,14 +1,21 @@
 MODULE    = winegstreamer.dll
 UNIXLIB   = winegstreamer.so
 IMPORTLIB = winegstreamer
-IMPORTS   = strmbase ole32 oleaut32 msdmo msvcrt user32
+IMPORTS   = strmbase ole32 oleaut32 msdmo user32
 DELAYIMPORTS = mfplat mf
 UNIX_CFLAGS  = $(GSTREAMER_CFLAGS)
 UNIX_LIBS    = $(GSTREAMER_LIBS) $(PTHREAD_LIBS)
 
+VER_FILEDESCRIPTION_STR = "Wine GStreamer"
+VER_OLESELFREGISTER     = 1
+
 SOURCES = \
+<<<<<<< HEAD
+	aac_decoder.c \
+=======
 	audio_decoder.c \
 	color_convert.c \
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 	main.c \
 	media-converter/audioconv.c \
 	media-converter/audioconvbin.c \
@@ -22,12 +29,10 @@ SOURCES = \
 	mfplat.c \
 	quartz_parser.c \
 	quartz_transform.c \
-	resampler.c \
 	rsrc.rc \
 	unixlib.c \
 	video_decoder.c \
 	video_encoder.c \
-	video_processor.c \
 	wg_allocator.c \
 	wg_format.c \
 	wg_media_type.c \

@@ -891,7 +891,11 @@ static void STATIC_PaintBitmapfn(HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style 
             rcClient.bottom = rcClient.top + bm.bmHeight;
         }
 
+<<<<<<< HEAD
+        prev_mode = SetStretchBltMode(hdc, HALFTONE);
+=======
         prev_mode = SetStretchBltMode( hdc, HALFTONE );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         if (extra->image_has_alpha)
             GdiAlphaBlend(hdc, rcClient.left, rcClient.top, rcClient.right - rcClient.left,
                    rcClient.bottom - rcClient.top, hMemDC,
@@ -900,7 +904,11 @@ static void STATIC_PaintBitmapfn(HWND hwnd, HDC hdc, HBRUSH hbrush, DWORD style 
             StretchBlt(hdc, rcClient.left, rcClient.top, rcClient.right - rcClient.left,
                    rcClient.bottom - rcClient.top, hMemDC,
                    0, 0, bm.bmWidth, bm.bmHeight, SRCCOPY);
+<<<<<<< HEAD
+        SetStretchBltMode(hdc, prev_mode);
+=======
         SetStretchBltMode( hdc, prev_mode );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         SelectObject(hMemDC, oldbitmap);
         DeleteDC(hMemDC);
     }

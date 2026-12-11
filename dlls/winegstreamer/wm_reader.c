@@ -1096,7 +1096,7 @@ static HRESULT WINAPI header_info_GetAttributeByName(IWMHeaderInfo3 *iface, WORD
     {
         if (*stream_number)
         {
-            WARN("Requesting duration for stream %u, returning ASF_E_NOTFOUND.\n", *stream_number);
+            WARN("Requesting seekable attribute for stream %u, returning ASF_E_NOTFOUND.\n", *stream_number);
             return ASF_E_NOTFOUND;
         }
 
@@ -1246,7 +1246,7 @@ static HRESULT WINAPI header_info_AddCodecInfo(IWMHeaderInfo3 *iface, const WCHA
         const WCHAR *desc, WMT_CODEC_INFO_TYPE type, WORD size, BYTE *info)
 {
     FIXME("iface %p, name %s, desc %s, type %#x, size %u, info %p, stub!\n",
-            info, debugstr_w(name), debugstr_w(desc), type, size, info);
+            iface, debugstr_w(name), debugstr_w(desc), type, size, info);
     return E_NOTIMPL;
 }
 
@@ -1513,7 +1513,11 @@ static void free_stream_buffers(struct wm_reader *reader)
     }
 }
 
+<<<<<<< HEAD
+static void release_stream_allocators(struct wm_reader *reader)
+=======
 static void free_streams(struct wm_reader *reader)
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 {
     unsigned int i;
 
@@ -1528,9 +1532,12 @@ static void free_streams(struct wm_reader *reader)
             IWMReaderAllocatorEx_Release(stream->stream_allocator);
         stream->stream_allocator = NULL;
     }
+<<<<<<< HEAD
+=======
 
     free(reader->streams);
     reader->streams = NULL;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 static HRESULT init_stream(struct wm_reader *reader)
@@ -1540,6 +1547,9 @@ static HRESULT init_stream(struct wm_reader *reader)
     HRESULT hr;
     WORD i;
 
+<<<<<<< HEAD
+    if (!(wg_parser = wg_parser_create(WG_PARSER_CREATE_FLAG_NONE)))
+=======
 {
     const char *sgi = getenv("SteamGameId");
     if (sgi && (0
@@ -1557,6 +1567,7 @@ static HRESULT init_stream(struct wm_reader *reader)
      * in that case but keep the usual codepath otherwise.
      */
     if (!(wg_parser = wg_parser_create(FALSE, enable_opengl)))
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         return E_OUTOFMEMORY;
 
     reader->wg_parser = wg_parser;
@@ -1714,7 +1725,11 @@ static HRESULT reinit_stream(struct wm_reader *reader, bool read_compressed)
     wg_parser_destroy(reader->wg_parser);
     reader->wg_parser = 0;
 
+<<<<<<< HEAD
+    if (!(wg_parser = wg_parser_create(read_compressed ? WG_PARSER_CREATE_FLAG_OUTPUT_COMPRESSED : WG_PARSER_CREATE_FLAG_NONE)))
+=======
     if (!(wg_parser = wg_parser_create(read_compressed, enable_opengl)))
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         return E_OUTOFMEMORY;
 
     reader->wg_parser = wg_parser;
@@ -1778,7 +1793,11 @@ out_destroy_parser:
         reader->read_sem = NULL;
     }
     free_stream_buffers(reader);
+<<<<<<< HEAD
+    release_stream_allocators(reader);
+=======
     free_streams(reader);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     wg_parser_destroy(reader->wg_parser);
     reader->wg_parser = 0;
 
@@ -2008,6 +2027,7 @@ static ULONG WINAPI unknown_inner_Release(IUnknown *iface)
         reader->shutdown_cs.DebugInfo->Spare[0] = 0;
         DeleteCriticalSection(&reader->shutdown_cs);
 
+        free(reader->streams);
         free(reader);
     }
 
@@ -2061,7 +2081,11 @@ static HRESULT WINAPI reader_Close(IWMSyncReader2 *iface)
     ReleaseSemaphore(reader->read_sem, 1, NULL);
 
     free_stream_buffers(reader);
+<<<<<<< HEAD
+    release_stream_allocators(reader);
+=======
     free_streams(reader);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     wg_parser_disconnect(reader->wg_parser);
 
@@ -2824,7 +2848,6 @@ static HRESULT WINAPI reader_GetAllocateForOutput(IWMSyncReader2 *iface, DWORD o
         return E_INVALIDARG;
     }
 
-    stream = reader->streams + output;
     if ((*allocator = stream->output_allocator))
         IWMReaderAllocatorEx_AddRef(*allocator);
 

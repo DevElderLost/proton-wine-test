@@ -116,8 +116,12 @@ static const IClassFactoryVtbl PropertySystemFactoryVtbl =
 
 static IClassFactory PropertySystemFactory = { &PropertySystemFactoryVtbl };
 
+extern HRESULT WINAPI PROPSYS_DllGetClassObject(REFCLSID, REFIID, LPVOID *);
+
 HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID *ppv)
 {
+    TRACE("%s %s %p\n", debugstr_guid(rclsid), debugstr_guid(riid), ppv);
+
     if(IsEqualGUID(&CLSID_InMemoryPropertyStore, rclsid)) {
         TRACE("(CLSID_InMemoryPropertyStore %s %p)\n", debugstr_guid(riid), ppv);
         return IClassFactory_QueryInterface(&InMemoryPropertyStoreFactory, riid, ppv);
@@ -128,8 +132,7 @@ HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID *ppv)
         return IClassFactory_QueryInterface(&PropertySystemFactory, riid, ppv);
     }
 
-    FIXME("%s %s %p\n", debugstr_guid(rclsid), debugstr_guid(riid), ppv);
-    return CLASS_E_CLASSNOTAVAILABLE;
+    return PROPSYS_DllGetClassObject(rclsid, riid, ppv);
 }
 
 static HRESULT WINAPI propsys_QueryInterface(IPropertySystem *iface, REFIID riid, void **obj)
@@ -166,14 +169,17 @@ static HRESULT WINAPI propsys_GetPropertyDescription(IPropertySystem *iface,
     HRESULT hr;
     IPropertyDescription *desc;
 
-    FIXME("(%p, %s, %s, %p): semi-stub!\n", iface, debugstr_propkey(propkey), debugstr_guid(riid), ppv);
+    TRACE("(%p, %s, %s, %p)\n", iface, debugstr_propkey(propkey), debugstr_guid(riid), ppv);
 
     if (!ppv)
         return E_INVALIDARG;
     *ppv = NULL;
     hr = propdesc_get_by_key( propkey, &desc );
     if (FAILED( hr ))
+    {
+        FIXME("propkey not found %s\n", debugstr_propkey(propkey));
         return hr;
+    }
 
     hr = IPropertyDescription_QueryInterface( desc, riid, ppv );
     IPropertyDescription_Release( desc );
@@ -186,14 +192,17 @@ static HRESULT WINAPI propsys_GetPropertyDescriptionByName(IPropertySystem *ifac
     HRESULT hr;
     IPropertyDescription *desc;
 
-    FIXME("(%p, %s, %s, %p): stub\n", iface, debugstr_w(canonical_name), debugstr_guid(riid), ppv);
+    TRACE("(%p, %s, %s, %p)\n", iface, debugstr_w(canonical_name), debugstr_guid(riid), ppv);
 
     if (!ppv)
         return E_INVALIDARG;
     *ppv = NULL;
     hr = propdesc_get_by_name( canonical_name, &desc );
     if (FAILED( hr ))
+    {
+        FIXME("canonical_name not found %s\n", debugstr_w(canonical_name));
         return hr;
+    }
     hr = IPropertyDescription_QueryInterface( desc, riid, ppv );
     IPropertyDescription_Release( desc );
     return hr;
@@ -850,11 +859,12 @@ static struct system_property_description system_properties[] =
     {L"System.Devices.Aep.ProtocolId", &PKEY_Devices_Aep_ProtocolId, VT_CLSID},
     {L"System.Devices.Aep.IsPaired", &PKEY_Devices_Aep_IsPaired, VT_BOOL},
     {L"System.Devices.Aep.IsConnected", &PKEY_Devices_Aep_IsConnected, VT_BOOL},
-    {L"System.Devices.Aep.IsConnected", &PKEY_Devices_Aep_IsConnected, VT_BOOL},
     {L"System.Devices.Aep.Bluetooth.Le.AddressType", &PKEY_Devices_Aep_Bluetooth_Le_AddressType, VT_UI1},
     {L"System.Devices.Aep.DeviceAddress", &PKEY_Devices_Aep_DeviceAddress, VT_LPWSTR},
     {L"System.Devices.AepContainer.IsPaired", &PKEY_Devices_AepContainer_IsPaired, VT_BOOL},
     {L"System.Devices.AepService.ProtocolId", &PKEY_Devices_AepService_ProtocolId, VT_CLSID},
+    {L"System.Devices.ModelName", &PKEY_Devices_ModelName, VT_LPWSTR},
+    {L"System.Devices.Manufacturer", &PKEY_Devices_Manufacturer, VT_LPWSTR},
 };
 
 static HRESULT propdesc_from_system_property( const struct system_property_description *desc, IPropertyDescription **out )
@@ -906,4 +916,18 @@ static HRESULT propdesc_get_by_key( const PROPERTYKEY *key, IPropertyDescription
     }
 
     return TYPE_E_ELEMENTNOTFOUND;
+}
+
+
+HRESULT CALLBACK IPropertyDescription_CoerceToCanonicalValue_Proxy(IPropertyDescription* This, PROPVARIANT *propvar)
+{
+    FIXME("%p, %p\n", This, propvar);
+    return E_NOTIMPL;
+}
+
+HRESULT __RPC_STUB IPropertyDescription_CoerceToCanonicalValue_Stub( IPropertyDescription* This,
+                REFPROPVARIANT propvar, PROPVARIANT *ppropvar)
+{
+    FIXME("%p, %p, %p\n", This, propvar, ppropvar);
+    return E_NOTIMPL;
 }

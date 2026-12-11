@@ -350,9 +350,12 @@ static HRESULT WINAPI d3dx10_sprite_DrawSpritesImmediate(ID3DX10Sprite *iface,
     TRACE("iface %p, sprites %p, count %u, size %u, flags %#x.\n",
             iface, sprites, count, size, flags);
 
+<<<<<<< HEAD
+=======
     if (!(sprite->flags & D3DX10_SPRITE_READY))
         return E_FAIL;
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     d3dx10_sprite_draw(sprite, sprites, count, size);
 
     return S_OK;

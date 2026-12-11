@@ -1,12 +1,13 @@
-The Wine team is proud to announce that the stable release Wine 11.0
-is now available.
+The Wine development release 11.23 is now available.
 
-This release represents a year of development effort, around 6,300
-individual changes, and more than 600 bug fixes. It contains a large
-number of improvements that are listed below. The main highlights are
-the NTSYNC support and the completion of the new WoW64 architecture.
+What's new in this release:
+  - Support for ARM64 macOS.
+  - Bundled vkd3d upgraded to version 2.2.
+  - AVX support in 32-bit emulation on ARM64.
+  - Better support for generating C++ headers in WIDL.
+  - Various bug fixes.
 
-The source is available at <https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz>
+The source is available at <https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz>
 
 Binary packages for various distributions will be available
 from the respective [download sites][1].
@@ -18,435 +19,438 @@ See the file [AUTHORS][3] for the complete list.
 
 [1]: https://gitlab.winehq.org/wine/wine/-/wikis/Download
 [2]: https://gitlab.winehq.org/wine/wine/-/wikis/Documentation
-[3]: https://gitlab.winehq.org/wine/wine/-/raw/wine-11.0/AUTHORS
+[3]: https://gitlab.winehq.org/wine/wine/-/raw/wine-11.23/AUTHORS
 
 ----------------------------------------------------------------
 
-## What's new in Wine 11.0
-
-### WoW64
-
-- The _new WoW64_ mode that was first introduced as experimental feature in
-  Wine 9.0 is considered fully supported, and essentially has feature parity
-  with the old WoW64 mode.
-
-- 16-bit applications are supported in the new WoW64 mode.
-
-- It is possible to force an old WoW64 installation to run in new WoW64 mode
-  by setting the variable `WINEARCH=wow64`. This requires the prefix to have
-  been created as 64-bit (the default).
-
-- Pure 32-bit prefixes created with `WINEARCH=win32` are deprecated, and are
-  not supported in new WoW64 mode.
-
-- The `wine64` loader binary is removed, in favor of a single `wine` loader
-  that selects the correct mode based on the binary being executed. For
-  binaries that have both 32-bit and 64-bit versions installed, it defaults
-  to 64-bit. The 32-bit version can then be launched with an explicit path,
-  e.g. `wine c:\\windows\\syswow64\\notepad.exe`.
-
-
-### Synchronization / Threading
-
-- The NTSync Linux kernel module is used when available, to improve the
-  performance of synchronization primitives. The needed kernel module is
-  shipped with the Linux kernel starting from version 6.14.
-
-- Thread priority changes are implemented on Linux and macOS.  On Linux,
-  this is constrained by the system nice limit, and current distributions
-  require some configuration to change the nice hard limit to a negative
-  value (in the -19,-1 range, where -5 is usually enough, and anything lower
-  is not recommended). See `man limits.conf(5)` for more information.
-
-- NTDLL synchronization barriers are implemented.
-
-- On macOS, the `%gs` register is swapped in the syscall dispatcher.  This
-  avoids conflicts between the Windows TEB and the macOS thread descriptor.
-
-
-### Kernel
-
-- NT Reparse Points are implemented, with support for the mount point and
-  symlink types of reparse points.
-
-- Write Watches take advantage of userfaultfd on Linux if available, to
-  avoid the cost of handling page faults in user space.
-
-- NT system calls use the same syscall numbering as recent Windows, to
-  support applications that hardcode syscall numbers.
-
-- On ARM64, there is support for simulating a 4K page size on top of larger
-  host pages (typically 16K or 64K). This works for simple applications, but
-  because it is not possible to completely hide the differences, more
-  demanding applications may not work correctly. Using a 4K-page kernel is
-  strongly recommended.
-
-
-### Graphics
-
-- The OSMesa dependency is removed, and OpenGL bitmap rendering is
-  implemented with the hardware accelerated OpenGL runtime.
-
-- The EGL OpenGL backend is extended, and used by default on the X11
-  platform. The GLX backend is deprecated but remains available, and is used
-  as fallback if EGL isn't available. It can also be forced by setting the
-  value `UseEGL=N` in the `HKCU\Software\Wine\X11 Driver` registry key.
-
-- The `VK_KHR_external_memory_win32`, `VK_KHR_external_semaphore_win32`,
-  `VK_KHR_external_fence_win32`, `VK_KHR_win32_keyed_mutex` extensions and
-  the related D3DKMT APIs are implemented.
-
-- In new WoW64 mode, OpenGL buffers are mapped to 32-bit memory space using
-  Vulkan extensions if available.
-
-- Front buffer OpenGL rendering is emulated for platforms that don't support
-  it natively.
-
-- OpenGL context sharing implementation in wglShareLists is improved.
-
-- The Vulkan API version 1.4.335 is supported.
-
-- Image metadata handling is better supported in WindowsCodecs.
-
-- Many more conversions between various pixel formats are supported in
-  WindowsCodecs.
-
-
-### Desktop integration
-
-- X11 Window Manager integration is improved: window activation requests are
-  sent to the Window Manager, and the EWMH protocol is used to keep the X11
-  and the Win32 active windows consistent.
-
-- Exclusive fullscreen mode is supported, and D3D fullscreen mode is
-  improved, especially improving older DDraw games.
-
-- Shaped and color-keyed windows are supported in the experimental Wayland
-  driver.
-
-- Performance of several windowing-related functions is improved, using
-  shared memory for communication between processes.
-
-- Clipboard support is implemented in the Wayland driver.
-
-- Input Methods are supported in the Wayland driver.
-
-
-### Direct3D
-
-- Hardware decoding of H.264 video through Direct3D 11 video APIs is
-  implemented over Vulkan Video. Note that the Vulkan renderer must be used.
-  As in previous Wine versions, the Vulkan renderer can be used by setting
-  `renderer` to `vulkan` using the `Direct3D` registry key or
-  `WINE_D3D_CONFIG` environment variable.
-
-- Direct3D 11 sampler minimum/maximum reduction filtering is implemented if
-  `GL_ARB_texture_filter_minmax` is available (when using the GL renderer)
-  or `VK_EXT_sampler_filter_minmax` (when using the Vulkan renderer).
-
-- The following legacy Direct3D features are implemented for the Vulkan
-  renderer:
-  - Point size control.
-  - Point sprite control.
-  - Vertex blending.
-  - Fixed-function bump mapping.
-  - Color keying in draws.
-  - Flat shading.
-  - Alpha test.
-  - User clip planes.
-  - Several resource formats.
-
-  Additionally, the bundled copy of vkd3d-shader includes many improvements
-  for Shader Model 1, 2, and 3 shaders, including notably support for Shader
-  Model 1 pixel shaders and basic Shader Model 1 texturing.  The Vulkan
-  renderer is not yet at parity with the GL renderer, and is therefore not
-  yet the default.
-
-
-### Direct3D helper libraries
-
-- `D3DXSaveSurfaceToFileInMemory` is reimplemented for PNG, JPEG and BMP
-  files, enabling support for formats and other edge cases not supported by
-  WindowsCodecs. It also supports saving surfaces to TARGA files.
-
-- D3DX 11 texture loading functions are implemented, using code shared with
-  earlier D3DX versions.
-
-- Box filtering is supported in all versions.
-
-- `D3DXSaveTextureToFileInMemory` supports saving textures to DDS files.
-
-- D3DX 9 supports reading 1-bit, 2-bit, and 4-bit indexed pixel formats, as
-  well as the CxV8U8 format.
-
-- D3DX 10 and 11 support compressing and decompressing BC4 and BC5 formats.
-
-- D3DX 10 and 11 support generating mipmap levels while loading textures.
-
-- `ID3DXEffect::SetRawValue()` is partially implemented.
-
-- `ID3DXSkinInfo::UpdateSkinnedMesh()` is implemented.
-
-
-### Input / HID devices
-
-- Compatibility with more Joystick devices is improved through the `hidraw`
-  backend. Per-vendor and per-device registry options are available to
-  selectively opt into the hidraw backend.
-
-- Force feedback support is improved, with increased compatibility for
-  joysticks and driving wheels, and better performance.
-
-- Better support for gamepads in the Windows.Gaming.Input API and with the
-  evdev backend when SDL is not available or disabled.
-
-- There is a configuration tab for the Windows.Gaming.Input API in the Game
-  Controllers Control Panel applet.
-
-- DirectInput compatibility with older games that use action maps and device
-  semantics is improved.
-
-- More device enumeration APIs from Windows.Devices.Enumeration and cfgmgr32
-  are implemented.
-
-
-### Bluetooth
-
-- The Bluetooth driver supports scanning and configuring host device
-  discoverability, with some basic support for pairing via both the API and
-  a wizard. At this point, this is only supported on Linux systems using
-  BlueZ.
-
-- Bluetooth radios and devices (both classic and low-energy) are visible to
-  Windows applications.
-
-- Applications can make low-level RFCOMM connections to remote devices using
-  winsock APIs.
-
-- There is initial support for Bluetooth Low Energy (BLE) Generic Attribute
-  Profile (GATT) services and characteristics, making them visible through
-  the Win32 BLE APIs.
-
-
-### Scanner support
-
-- `DAT_IMAGENATIVEXFER` is supported.
-
-- Scanner selection and configuration are saved in the registry.
-
-- TWAIN 2.0 API for scanning is implemented, which allows scanning to work
-  in 64-bit applications.
-
-- Multi-page and Automatic Document Feed scans are supported.
-
-- There is a user interface showing scanning progress and error messages.
-
-- The scanner user interface no longer blocks the application using it.
-
-- Windows-native scanner drivers can be loaded if they're installed in Wine.
-
-
-### Multimedia
-
-- The Multimedia Streaming library implements a custom allocator for
-  DirectDraw streams, reducing the number of buffer copies required for
-  filters which support a downstream custom allocator.
-
-- Dynamic format change is supported in the DMO Wrapper, AVI Decoder, and
-  GStreamer-based demuxer and transform filters.
-
-- GStreamer-based demuxer filters support the Indeo 5.0 codec.
-
-- The DirectSound Renderer filter more properly signals end-of-stream.
-  Previously end-of-stream could be signaled too early, clipping the end of
-  an audio stream.
-
-- The ASF Reader filter supports seeking.
-
-- The AVI Decoder filter supports nontrivial source and destination
-  rectangles.
-
-
-### DirectMusic
-
-- SoundFont(SF2) supports more features:
-  - Parsing of preset, instrument and default modulators.
-  - Layering support required for many SF2 instruments.
-  - Reuse of downloaded waves and zero-copy access sample data to prevent
-    out-of-memory errors.
-  - Instrument normalization.
-
-- The Synthesizer is improved:
-  - The latency clock is derived from the master clock to fix uneven
-    playback in certain tracks.
-  - Voice shutdown is instant and the synth better handles channel pressure
-    events and LFO connections.
-  - Setting the volume is supported and is automatically done when creating
-    a synth or adding a port.
-
-- The DX7 version of the Style form is supported.
-
-- Cache management improvements in the loader.
-
-- More MIDI meta events are supported.
-
-
-### Mono / .NET / WinRT
-
-- XNA4 applications run based on SDL3, and render using the new SDL_GPU API
-  by default.
-
-- A text layout engine supporting System.Windows.Documents APIs is added to
-  WPF (Windows Presentation Framework).
-
-- Theming works in Windows Forms.
-
-- WinRT metadata files can be generated by `widl`, and there is an initial
-  implementation of the loader classes.
-
-- WinRT C++ exceptions are supported.
-
-
-### Internationalization
-
-- Locale data is generated from the Unicode CLDR database version 48. The
-  following additional locales are supported: `bqi-IR`, `bua-RU`, `cop-EG`,
-  `ht-HT`, `kek-GT`, `lzz-TR`, `mww-Hmnp-US`, `oka-CA`, `pi-Latn-GB`,
-  `pms-IT`, `sgs-LT`, `suz-Deva-NP`, and `suz-Sunu-NP`,
-
-- Unicode character tables are based on version 17.0.0 of the Unicode
-  Standard.
-
-- The timezone data is based on version 2025a of the IANA timezone database.
-
-
-### Internet and networking
-
-- MSHTML exposes DOM attributes as proper DOM nodes in standards-compliant
-  mode.
-
-- JavaScript typed arrays are supported.
-
-- The MSHTML objects DOMParser, XDomainRequest and msCrypto are implemented.
-
-- Ping is implemented for ICMPv6.
-
-
-### Databases
-
-- MSADO supports writing changes to the database.
-
-- Most of the MSADO Recordset functions are implemented.
-
-- ODBC remaps Unicode strings to support ANSI-only Win32 drivers.
-
-
-### Debugging
-
-- The PDB file loader in DbgHelp is reimplemented, to support large files
-  (> 4G), faster loading, and use fewer memory resources.
-
-- NT system calls can be traced with `WINEDEBUG=syscall`. Unlike
-  `WINEDEBUG=relay`, this is transparent to the application, and avoids
-  breaking applications that hook system call entry points.
-
-- It is possible to generate both DWARF and PDB debug information in a
-  single build.
-
-
-### Builtin applications
-
-- The Audio tab of WineCfg allows configuring the default MIDI device.
-
-- The Command Prompt tool `cmd` can create reparse points with `mklink /j`,
-  and display them in directory listings.
-
-- The Command Prompt tool `cmd` supports more complex instructions, and file
-  name auto completion in interactive prompt.
-
-- The Console Hosting application `conhost` supports F1 and F3 keys for
-  history retrieval.
-
-- The `timeout` application is implemented.
-
-- The `find` tool supports options `/c` (display match count) and `/i` (case
-  insensitive matches).
-
-- The `whoami` tool supports output format specifiers.
-
-- There is a basic implementation of the `subst` command
-
-- There is an initial implementation of the `runas` tool.
-
-
-### Miscellaneous
-
-- Common Controls version 5 and version 6 are fully separated DLLs, and
-  v6-only features are removed from the v5 DLL for better compatibility.
-
-- The PBKDF2 key derivation algorithm is supported in BCrypt.
-
-- The well-known shell folders `UserProgramFiles`, `AccountPictures` and
-  `Screenshots` are supported.
-
-
-### Development tools
-
-- The IDL compiler can generate Windows Runtime metadata files (`.winmd`)
-  with the `--winmd` option
-
-- The `winedump` tool supports dumping MUI resources, syscall numbers,
-  embedded NE modules, and large PDB files (>4G).
-
-- The `wine/unixlib.h` header is installed as part of the development
-  package, as a first step towards supporting use of the Unixlib interface
-  in third-party modules. This is still a work in progress.
-
-
-### Build infrastructure
-
-- The X11-derived `install-sh` script is reimplemented in C, to enable
-  installing several files in a single program invocation. This speeds up
-  the file copying phase of `make install` by an order of magnitude.
-
-- Compiler exceptions are used to implement `__try/__except` blocks when
-  building with Clang for 64-bit MSVC targets.
-
-- The WineHQ Gitlab CI supports ARM64 builds.
-
-
-### Bundled libraries
-
-- The LLVM Compiler-RT runtime library version 8.0.1 is bundled, and used
-  when building modules in MSVC mode.
-
-- The TomCrypt library version 1.18.2 is bundled and used to implement
-  cryptographic primitives in the RsaEnh and BCrypt modules.
-
-- Vkd3d is updated to the upstream release [1.18][4].
-
-- Faudio is updated to the upstream release 25.12.
-
-- FluidSynth is updated to the upstream release 2.4.2.
-
-- LCMS2 is updated to the upstream release 2.17.
-
-- LibMPG123 is updated to the upstream release 1.33.0.
-
-- LibPng is updated to the upstream release 1.6.51.
-
-- LibTiff is updated to the upstream release 4.7.1.
-
-- LibXml2 is updated to the upstream release 2.12.10.
-
-- LibXslt is updated to the upstream release 1.1.43.
-
-[4]: https://gitlab.winehq.org/wine/vkd3d/-/releases/vkd3d-1.18
-
-
-### External dependencies
-
-- The OSMesa library is no longer used. OpenGL bitmap rendering is
-  implemented using EGL instead.
-
-- The HwLoc library is used for CPU detection on FreeBSD.
+### Bugs fixed in 11.23 (total 40):
+
+ - #14797  Pegasus Mail 4.4 to 4.6 SSL enabled POP3 and SMTP doesn't work
+ - #19800  cygwin's tar -cz crashes when run from a shell script (32-bit)
+ - #19858  cygwin tar upset it can't change timestamps; breaks build of cygwin's bash (32-bit cygwin)
+ - #19859  cygwin's rsync -aq --delete-before crashes; breaks cygwin bash build (32-bit cygwin)
+ - #21114  Chessbase products - antialiasing has no effect
+ - #23192  2D graphics in Mathematica are not antialiased while on Windows they are
+ - #54418  gdiplus: SOFTWARE_GdipFillPath is not anti-aliased, making the UI interface invisible
+ - #54870  Logos Bible 10 (dotnet 6) crashes trying to load image
+ - #56925  msys2-64/cygwin64: unlink of read-only file fails
+ - #59056  Kontakt 8: fails to install: "FALSE"
+ - #59411  Arknights: Endfield crashes on unimplemented function ntoskrnl.exe.PsGetProcessImageFileName
+ - #60407  FEAR 2 crashes in shader_spirv_resource_bindings_init() with the WineD3D Vulkan renderer
+ - #60439  SafeDisc driver for The Sims 1 (all versions) failed to create driver L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\Secdrv"
+ - #60525  FindVUK breaks in Wine 11.20 - SetFilePointer fails on Blu-ray/DVD drive
+ - #60527  CUERipper does not work in Wine 11.20 - Drives not detected
+ - #60531  RollerCoaster Tycoon 1 and 2: some icons appear black in Load/Save Game dialogs
+ - #60542  Keys that produce non-ASCII characters (2/é, 7/è...) don't work as shortcuts in Unreal Engine games
+ - #60645  Unable to start Civilization 4 with the game in the drive
+ - #60651  http.sys: request header names are matched case-sensitively (lowercase "host:" gives 400 Bad Request)
+ - #60683  VirtualDJ 2026 crashes on startup (needs kernel32.IsEnclaveTypeSupported)
+ - #60731  Ableton window size issues on 11.21
+ - #60735  win32u: with EmulateModeset, some display modes abort the process in make_ratio() (assertion num / d < 65536)
+ - #60760  bagpipelayer 1.02 install fails
+ - #60768  Heroes of Might and Magic V (GOG) crashes after the intro videos
+ - #60781  Cross-compiled gpg2 version 2.5.22 crashes
+ - #60783  dbghelp: SymEnumSymbols gives folded functions the wrong name and never returns public symbols
+ - #60792  LAS X Office 1.4.11 exits at startup: unimplemented function Win32_Process.GetOwnerSid
+ - #60801  Processes randomly crash at startup when the randomized exe address is already used by host mappings
+ - #60813  odbc32: SQLDriverConnectW fails with leading semicolon in connection string
+ - #60819  Against the Storm: image is too dark with the OpenGL renderer, EGL and EmulateModeset=Y
+ - #60823  White rectangles remain in fullscreen borders in multiple games with EmulateModeset=Y
+ - #60828  win32u fails to enumerate the display GPU after setupapi lowercases ClassGUID values
+ - #60831  Ghost Master no longer fills the screen and a white area appears after mode changes with EmulateModeset=Y
+ - #60832  Civilization III: mouse cursor position does not match UI coordinates in fullscreen mode with EmulateModeset=Y
+ - #60856  Alcohol 120% version 2.1.1 needs ntoskrnl.exe.ExAllocatePoolWithTagPriority
+ - #60862  Mafia III: Definitive Edition doesn't get past intro
+ - #60865  Star Trek: Elite Force II: corrupted screen with anti-aliasing and EmulateModeset=Y
+ - #60868  wineserver: map/unmap view requests are linear in the number of mapped views
+ - #60875  winscard:winscard - SCardGetStatusChangeA() with two reader states returns c0000005 on macOS
+ - #60878  winscard:winscard - SCardStatusW() fails with SCARD_E_INVALID_PARAMETER when pcchReaderLen is NULL
+
+### Changes since 11.22:
+```
+Adam Markowski (1):
+      po: Update Polish translation.
+
+Alex Henrie (1):
+      ntoskrnl: Add basic implementation of ExAllocatePoolWithTagPriority.
+
+Alexandre Julliard (26):
+      ntdll: Implement mitigation options for relocating DLLs.
+      server: Update the PE image info for relocated executables on the server side.
+      ntdll: Ignore files that don't have a name in get_unix_full_path().
+      wine.inf: Don't specify a full path for regedit.exe.
+      kernel32/tests: Test that MEM_DECOMMIT clears the permissions completely.
+      ntdll: Reset page protections to zero on decommit.
+      ntdll: Support unallocated page protections in get_vprot_range_size().
+      ntdll: Ignore unallocated page protections when setting protection bits.
+      ntdll: Add a separate helper to reset page protections.
+      ntdll: Delay allocating page protection tables only the pages are committed.
+      makedep: Store arch-independent resource files as native arch.
+      makedep: Don't generate rules for resource files in disabled modules.
+      ntdll: Support forcing DEP through mitigation options.
+      ntdll: Only force exec permissions on 32-bit addresses.
+      vkd3d: Import upstream release 2.2.
+      ntoskrnl: Use wide character string literals.
+      winoldap.mod: Replace the server call by a special case in NtUserWaitForInputIdle.
+      ntdll/tests: Don't store %rsp in the same page as the code.
+      kernel32/tests: Don't allocate code page as exec+write.
+      ntdll: Add workarounds for platforms that enforce W^X memory protection.
+      server: Make some functions static.
+      server: Store per-process memory views in an rbtree.
+      ntdll: Store LDT base address and bits together.
+      runas: Support specifying a user without a domain.
+      wineboot: Force prefix update if ntdll is for a different architecture.
+      makefiles: Don't use explicit image bases.
+
+Alfred Agrell (1):
+      kernelbase: Match Windows behavior for StrCmpLogicalW.
+
+Ali Milhim (3):
+      wined3d: Remove cached Vulkan graphics pipelines when destroying shader modules.
+      wined3d: Don't tear down 3D state on device reset.
+      d3d9/tests: Test using shaders after a device reset.
+
+Alistair Leslie-Hughes (11):
+      include: Add IMimeObjResolver interface.
+      inetcomm/tests: Add some IInternetProtocolInfo_ParseUrl tests.
+      inetcomm: Don't prepend mhtml: in MimeOleObjectFromMoniker if it already exists.
+      odbc32: Strip semicolon from Connections string.
+      odbccp32: Avoid possible overflow for UsageCount.
+      odbccp32: Avoid possible overflow when writing registry data.
+      propsys: Support marshalling of interfaces.
+      wineboot: Only close registry key if it was opened.
+      rtworkq: Set output variable in create_async_result.
+      rtworkq: Handle memory failure in alloc_work_item.
+      rtworkq: Don't assign output on failure in RtwqAddPeriodicCallback.
+
+Aurimas Fišeras (1):
+      po: Update Lithuanian translation.
+
+Biswapriyo Nath (1):
+      include: Add dxprogrammablecapture.idl.
+
+Brendan Shanks (15):
+      winedump: Replace sprintf with snprintf to avoid deprecation warnings on macOS.
+      ntdll: Use correct return data type for mach_msg_send().
+      server: Use correct return data type for mach_msg(), and use the MACH_PORT_VALID() macro.
+      server: Use a non-complex Mach message when sending the task port to the server.
+      ntdll: Only enable Rosetta workarounds on x86_64 macOS.
+      makefiles: Wrap the loader in a .app bundle on ARM64 macOS.
+      makefiles: Allow specifying a provisioning profile to copy into the .app bundle on ARM64 macOS.
+      makefiles: Sign macOS ARM64 Wine with needed entitlements at build-time.
+      loader: Reserve the low 8GB using PAGEZERO on ARM64 macOS.
+      ntdll: On ARM64 macOS, exec the loader in 4k page mode.
+      ntdll: In ARM64 syscall dispatcher when on kernel stack, don't use x18.
+      ntdll: On ARM64 when returning from a syscall fault, don't use x18.
+      ntdll: Add stub init_handler() and leave_handler() to ARM64 signal handlers.
+      ntdll: Use custom x18 ABI mode on ARM64 macOS.
+      documentation: Add macOS 27 requirement for ARM64.
+
+Connor McAdams (8):
+      setupapi/tests: Add a test for SPDRP_CLASSGUID string casing.
+      ntoskrnl/tests: Add a test for container ID string casing.
+      ntoskrnl/tests: Add a test for SPDRP_BASE_CONTAINERID ASCII behavior.
+      setupapi: Lowercase the class device GUID string stored in the registry.
+      setupapi: Return a wide string from SetupDiGetDeviceRegistryPropertyA for SPDRP_BASE_CONTAINERID.
+      winebus: Make container ID string lowercase.
+      dinput/tests: Add some tests for message queue behavior with devices.
+      dinput: Use SendMessageTimeout() with SMTO_BLOCK when sending messages to the input thread in most cases.
+
+Conor McCarthy (7):
+      mf/session: Delay sample requests on the source stream until the stream is initialised.
+      mf/tests: Test topology reuse.
+      mfreadwrite: Drain a sample if in EOS state and no responses are available.
+      mfreadwrite: Do not respond with ENDOFSTREAM if transforms are present when handling MEEndOfStream.
+      mfreadwrite: Respond with the HRESULT if an unexpected error occurs during continued draining.
+      mfreadwrite: Drain each transform only after emptying the upstream transform if present.
+      mfreadwrite: Clarify a comment.
+
+Dmitry Timoshkov (1):
+      Revert "winex11: Set a non-transparent window background pixel color.".
+
+Doug Logan (2):
+      wined3d: Don't add buffer views to the buffer object users list when buffer textures are unsupported.
+      wined3d: Mark the buffer location valid after clearing a buffer UAV.
+
+Elizabeth Figura (9):
+      ntdll/tests: Test FileRenameInformation length validation.
+      wow64: Allocate at least sizeof( FILE_RENAME_INFORMATION ).
+      ntdll/tests: Test using RootDirectory for files.
+      ntdll/tests: Fully test ObjectNameInformation on files.
+      ntdll/tests: Test some NT names.
+      ntdll/tests: Add a set_rename_information() helper.
+      ntdll/tests: Test FileNameInformation with some NT names.
+      ntdll/tests: Add a few more path syntax tests.
+      ntoskrnl/tests: Test extra backslashes at the beginning of a file name.
+
+Eric Pouech (13):
+      cmd: Correctly close handle.
+      cmd: Use word iterator for COPY builtin command.
+      cmd: Use word iterator for PUSHD builtin command.
+      cmd: Don't store depth in pushd stack.
+      cmd: Use word_iterator for POPD builtin command.
+      cmd: Use word_iterator for CD builtin command.
+      winedump: Simplify some code.
+      dbghelp/pdb: Simplify S_PROCREF handling.
+      include: Fix a method declaration in ID2D1Device interface.
+      widl: Only output 'using' statement once per method.
+      include: Fix IDCompositionGaussianBlurEffect interface declaration.
+      widl: Support reference in type declaration.
+      include: Use references in dcomp.idl as SDK does.
+
+Fabien Romano (2):
+      ntdll: Reserve space for the thread name terminator on FreeBSD.
+      loader: Load ntdll.so with RTLD_NODELETE.
+
+Francis De Brabandere (1):
+      vbscript: Implement IActiveScript::InterruptScriptThread.
+
+Georg Lehmann (1):
+      winevulkan: Update to VK spec version 1.4.369.
+
+Gopal Prasad (1):
+      ntdll: Skip missing page protection tables in get_vprot_range_size.
+
+Hans Leidekker (9):
+      server: Set user SID as owner in admin token.
+      wbemprox: Perform a proper lookup in process_get_owner().
+      wbemprox: Implement Win32_Process.GetOwnerSid().
+      comdlg32: Add support for the OpenSave MRU list.
+      odbc32: Match native connection string format.
+      odbc32: Fix length passed to driver connection entry points.
+      winscard: Pack reader_state_macos struct.
+      winscard: Accept NULL name_len in SCardStatusA/W().
+      include: Remove duplicate defines.
+
+Helen Koike (1):
+      winex11: Unconditionally select clip region in client_surface_present.
+
+Jacek Caban (22):
+      ntdll/tests: Allow an additional WOW64_CPU_AREA_INFO field and allow an extended i386 context.
+      include: Update XSTATE_CONFIGURATION and KUSER_SHARED_DATA declarations to current Windows version.
+      include: Add ARM64 SVE and SME struct declarations.
+      ntdll: Use CONTEXT_EX size and alignment matching recent Windows 11.
+      ntdll: Store xstate flag in context_parameters.
+      ntdll: Use context_get_parameters for more checks in RtlCopyContext.
+      ntdll: Return XSTATE_CONFIGURATION from context_get_parameters.
+      ntdll: Pass XSTATE_CONFIGURATION to XState size and offset helpers.
+      ntdll: Use the new shared data XState config on ARM64.
+      ntdll: Support ARM64 extended context in XState helper functions.
+      ntdll/tests: Don't assume x86 context layout in test_copy_context.
+      ntdll/tests: Run test_copy_context on ARM64.
+      ntdll/tests: Add tests for copying ARM64 context.
+      ntdll: Allocate space for XState in i386 wow64 CPU area.
+      ntdll: Implement the new version of RtlWow64GetCpuAreaInfo.
+      ntdll: Initialize XState in wow64 CPU area.
+      ntdll: Support extended x86 wow64 context on ARM64.
+      wow64: Use extended context from CPU area in call_user_exception_dispatcher.
+      ntdll/tests: Fix context flag check on Windows with SVE support enabled.
+      ntdll/tests: Skip 0xdeadbeef handle closing exception continuation test on ARM64.
+      ntdll: Expose fewer cpsr bits to the user space.
+      ntdll: Don't apply cpsr_user_mask to 32-bit ARM contexts.
+
+Jason A. Donenfeld (3):
+      user32/tests: Test WM_PAINT on layered windows.
+      server: Preserve pending repaints for layered windows.
+      ldap: Only clean up Winsock if it was initialized.
+
+Marc-Aurel Zent (8):
+      server: Stop key repeats on foreground change.
+      winemac: Handle keyboard auto repeats on the server side.
+      user32/tests: Test reclaiming the foreground window before processing a foreground loss.
+      win32u: Ignore a foreground loss if the thread has the foreground back.
+      winemac: Add a send_notify_message helper.
+      winemac: Remove WINDOW_LOST_FOCUS and APP_DEACTIVATED events.
+      winemac: Remove WINDOW_GOT_FOCUS event.
+      ntdll: Implement NtYieldExecution() with swtch() on macOS.
+
+Matteo Bruni (1):
+      dsound: Fix mono to 7.1 mixing.
+
+Max Artemovskiy (1):
+      ntdll: Support arbitrary serial baud rates on macOS.
+
+Nikolay Sivov (38):
+      d3d10/tests: Compile annotations test effect from source.
+      d3d10/tests: Compile type class test effect from source.
+      d2d1/tests: Fix test crashes on older platforms.
+      dwrite: Add missing IUnknown handling to fontset's QI().
+      dwrite: Make sure to return null output on failing IDWriteFontResouce::QI().
+      dwrite: Remove unused field from the font data structure.
+      dwrite/tests: Add some edge case tests for ReadFileFragment().
+      dwrite: Fix offset validation in ReadFileFragment() for the local file stream.
+      dwrite: Fix offset validation in ReadFileFragment() for the in-memory file stream.
+      dwrite: Fix offset validation in ReadFileFragment() for the GDI memory resource stream.
+      dwrite: Improve failure handling when creating color glyph enumerator objects.
+      dwrite: Fix a leak on error path when creating EUDC collections.
+      dwrite: Use better return value for the IDWriteFontFaceReference::Equals() stub.
+      dwrite/layout: Fix possible use-after-free on failure.
+      dwrite/tests: Add a test for rendering mode validation in CreateCustomRenderingParams().
+      dwrite: Validate rendering mode argument in CreateCustomRenderingParams().
+      d2d1: Fix appending rounded rectangles to the geometry group path.
+      d2d1: Fix simplified representation of rounded rectangles.
+      d2d1: Fix incorrect transposition in arc-to-bezier conversion.
+      d2d1: Always represent arcs with beziers when they have to be transformed.
+      d2d1: Transform streamed output for groups.
+      dwrite: Use internal helper to create fontface references.
+      gdi32: Fix allocation size for the EMRI_DEVMODE handler.
+      gdi32/tests: Extend SetTextCharacterExtra() tests.
+      gdi32: Fix SetTextCharacterExtra() return value on failure.
+      gdi32/emfdc: Use DeleteDC() to release HDC objects.
+      gdi32/emfdc: Fix a typo in bounds update in PlgBlt().
+      wpnapps: Add IToastNotificationManagerStatics2 stub.
+      wpnapps: Add a stub toast history object.
+      kernel32: Add a stub for IsEnclaveTypeSupported().
+      dwrite/tests: Add some more tests for GetKerningPairAdjustments().
+      dwrite: Improve argument validation in GetKerningPairAdjustments().
+      dwrite/opentype: Correctly read header fields as 32-bit values for Format 10 CMAP.
+      dwrite: Fail data table access validation on zero-size reads.
+      dwrite/opentype: Fix off-by-one issue with last mapped codepoint in CMAP Format 6 and 10.
+      dwrite/opentype: Fix SequenceLookup access in contextual lookups.
+      dwrite: Remove duplicated OS/2 table access.
+      dwrite/opentype: Improve Format 4 CMAP validation.
+
+Octavia Togami (2):
+      user32/tests: Test FlashWindowEx() from another thread.
+      win32u: Don't wait for the window's thread in FlashWindowEx().
+
+Olivier Cochard-Labbé (1):
+      wineoss.drv: Prefer 32-bit float as the shared mode mix format.
+
+Owen Rudge (2):
+      hh: Build as ARM64EC.
+      iexplore: Build as ARM64EC.
+
+Paul Gofman (13):
+      kernelbase: Cache TZ info for year.
+      user32/tests: Add tests for 0xf020 space character in DrawTextExW().
+      user32: Handle space in symbol charset (0xf020) in DrawTextExW().
+      ntdll: Factor out handle_syscall_opcode() function.
+      ntdll: Handle int 0x2e on x64 and wow64.
+      opengl32: Only resolve draw framebuffer in blit_framebuffer_surface().
+      opengl32: Resolve default FBO and flush context for glReadnPixels().
+      opengl32: Only resolve anything in resolve_default_fbo() if current FBO is default.
+      opengl32: Fix resolve_default_fbo GL_FRAMEBUFFER_SRGB restore conditions.
+      opengl32: Resolve what is currently configured for read in resolve_default_fbo().
+      ntdll: Move IP_RECVTOS / IPV6_RECVTCLASS handling to the server.
+      ntdll: Fix message length handling in wow64_translate_control().
+      ws2_32: Implement IP_RECVECN / IPV6_RECVECN socket options.
+
+Piotr Caban (3):
+      win32u: Convert LB_GETTEXT returned string in call_messageAtoW.
+      win32u: Convert CB_GETLBTEXT returned string in call_messageAtoW.
+      win32u/tests: Return correct length in CB_GETLBTEXT tests.
+
+Reyka Matthies (4):
+      mf/tests: Add network bytestream tests.
+      mf: Add HTTP/HTTPS IMFByteStream implementation.
+      mf: Implement IMFAttributes in network bytestream.
+      mf: Implement and use HttpSchemePlugin and SecureHttpSchemePlugin.
+
+Rémi Bernon (51):
+      win32u: Return the GL error instead of setting it.
+      win32u: Introduce an fd_desc struct for D3DKMT fd metadata.
+      win32u: Check the actual fd type when importing fds into OpenGL.
+      win32u: Check the actual fd type when importing fds into Vulkan.
+      win32u: Avoid recreating internal GL contexts unnecessarily.
+      win32u: Silent an error when resizing single sampled framebuffers.
+      win32u: Export some OpenGL textures to back swapchain resources.
+      win32u: Import acquired swapchain image as an OpenGL texture.
+      win32u: Synchronize swapchain image acquire / present operations.
+      win32u: Invalidate remote swapchains when windows are reparented.
+      win32u: Blit the framebuffer to the acquired remote swapchain image if any.
+      win32u: Implement remote OpenGL swapchain image presentation.
+      server: Use a bool for window topmost state changes.
+      server: Use helpers to check WS_(VISIBLE|MINIMIZED|DISABLED|POPUP|CHILD).
+      server: Use some style access helpers for Ws_EX_(LAYERED|TRANSPARENT).
+      server: Use some style access helpers for WS_EX_LAYOUTRTL.
+      server: Use some style access helpers for WS_CLIP(SIBLINGS|CHILDREN).
+      server: Write the window styles to the shared memory.
+      winex11: Clear the window padding with display mode emulation.
+      server: Fix old / new visible condition before updating cursor pos.
+      win32u: Invalidate toplevel windows when changing display modes.
+      server: Use unsigned int for PE-side DPI values.
+      win32u: Rename raw_dpi and monitor_dpi variables to "scale".
+      win32u: Check window surface scale num / den separately.
+      win32u: Split map_monitor_rect into virt_to_raw / raw_to_virt.
+      win32u: Always return the effective DPI from monitor_get_dpi.
+      win32u: Add a separate helper to return window monitor scale.
+      win32u: Use an unsigned integer for integral DPI values.
+      win32u: Restore client context after destroying framebuffer.
+      win32u: Always use single sampled depth buffer for the read FBO.
+      server: Avoid some return void call patterns.
+      server: Use the window_info struct in create_window.
+      server: Use int for monitor fractional scale ratios.
+      server: Sync children windows monitor DPI and scale.
+      widl: Split C++ method generation to separate helpers.
+      widl: Generate vtable method prefixes for base class methods.
+      widl: Generate wrappers and macros for overriden methods.
+      widl: Generate C++ using statements for overriden methods.
+      widl: Group overloaded method statements together.
+      widl: Generate unique overloaded method names.
+      dwrite: Use overloaded method names and order in dwrite_3.idl.
+      include: Use overloaded method names and order in dcomp.idl.
+      widl: Generate C++ overloaded methods in MSVC-native order too.
+      win32u: Use case-insensitive compare when checking registry paths.
+      server: Cast value to __int64 to avoid unsigned promotion.
+      win32u: Map driver DC coordinates to raw monitor DPI.
+      win32u: Avoid leaking GDI handles when setting window icons.
+      opengl32: Return early from resolve_default_fbo if there's nothing to do.
+      win32u: Always call window_surface_set_clip with a rect if there's a region.
+      winemac: Use the monitor rect as backing size when emulating display modes.
+      winemac: Workaround modifications of the GL context viewport when setting views.
+
+Selim Bucher (2):
+      msi/tests: Test saving a database containing just under 2^16 unique strings.
+      msi: Ignore unused slots at the end of the string table when saving.
+
+Sky Leite (1):
+      ntdll: Avoid redundant NtYieldExecution and select() in NtDelayExecution.
+
+Stefan Dösinger (9):
+      wined3d: Create an access helper for GL texture views.
+      wined3d: Implement swapchain RTVs for the GL backend.
+      wined3d: Implement swapchain RTVs for the Vulkan backend.
+      wined3d: Rotate through swapchain views.
+      d3d11/tests: Add a test for rgb<->sRGB CopyResource.
+      d3d9/tests: Test the impact of sRGB writing on multisample resolve.
+      d3d11/tests: Test sRGB conversion on presentation.
+      d3d11/tests: Extend multisample resolve sRGB tests.
+      wined3d: Control FRAMEBUFFER_SRGB in blits.
+
+Stian Low (1):
+      d3d11/tests: Test sRGB RTVs on swapchains with more than one buffer.
+
+Valentin Bernard (1):
+      winex11: Return unshifted characters as is with MAPVK_VK_TO_CHAR.
+
+Vibhav Pant (3):
+      widl: Fix unintended fallthrough in merge_memberrefs.
+      widl: Sort metadata tables after building them.
+      widl: Merge the associated Constant row (if any) while merging a Field row.
+
+Vishnunithyasoundhar S (1):
+      msvcrt/scanf: Replace _EOF_RET with -1.
+
+Vitaly Lipatov (15):
+      fonts: Remove the broken glyphs from the Tahoma Bold bitmap strikes.
+      fonts: Embolden the Tahoma Bold bitmap strike glyphs copied from Tahoma.
+      fonts: Fix the width of some Tahoma Bold bitmap strike glyphs.
+      fonts: Remove the broken glyphs from the Tahoma bitmap strikes.
+      fonts: Redraw the Cyrillic glyphs of the 8 pixel Tahoma bitmap strike.
+      fonts: Narrow the Tahoma bitmap strike glyphs wider than on Windows.
+      include: Declare the flat GDI+ API used by libgdiplus tests.
+      gdi32/tests: Test recording SetICMMode in enhanced metafiles.
+      gdi32: Record SetICMMode in enhanced metafiles.
+      msi/tests: Test directory resolution of installed components in maintenance installs.
+      msi: Keep installed components in their registered location.
+      msi/tests: Test MsiGetComponentPathEx() with a NULL buffer.
+      include: Add default and ARGB constructors for GDI+ Color.
+      mpr/tests: Test that the network provider order keys exist.
+      wine.inf: Create the network provider order keys.
+
+Zhiyi Zhang (3):
+      user32/tests: Test the palette of 8-bit DIBs created from a 8-bit display DC.
+      win32u: Fill the palette for 8-bit DIBs created from an 8-bit display DC.
+      ntdll: Pack SIDs together in NtCreateToken().
+```

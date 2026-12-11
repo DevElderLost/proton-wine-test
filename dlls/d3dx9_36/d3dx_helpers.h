@@ -252,8 +252,13 @@ enum conversion_flag
 {
     CONV_FLAG_PM_ALPHA_IN  = 0x01,
     CONV_FLAG_PM_ALPHA_OUT = 0x02,
+<<<<<<< HEAD
+    CONV_FLAG_SRGB_IN  = 0x04,
+    CONV_FLAG_SRGB_OUT = 0x08,
+=======
     CONV_FLAG_GAMMA_2_2_IN  = 0x04,
     CONV_FLAG_GAMMA_2_2_OUT = 0x08,
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 };
 
 enum component_type
@@ -280,7 +285,10 @@ enum format_flag
     FMT_FLAG_DXGI     = 0x08,
     /* Formats with premultiplied alpha, i.e DXT2/DXT4. */
     FMT_FLAG_PM_ALPHA = 0x10,
+<<<<<<< HEAD
+=======
     FMT_FLAG_SRGB     = 0x20,
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 };
 
 struct pixel_format_desc {
@@ -481,7 +489,10 @@ HRESULT d3dx_create_subresource_data_for_texture(uint32_t width, uint32_t height
 /*
  * File/resource loading helper functions.
  */
+<<<<<<< HEAD
+=======
 HRESULT d3dx_write_buffer_to_file(const WCHAR *dst_filename, void *buffer, unsigned int buffer_size);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 HRESULT d3dx_load_file(const WCHAR *path, void **data, uint32_t *size);
 HRESULT d3dx_load_resource_init_a(HMODULE module, const char *resource, HRSRC *rsrc);
 HRESULT d3dx_load_resource_init_w(HMODULE module, const WCHAR *resource, HRSRC *rsrc);
@@ -489,6 +500,9 @@ HRESULT d3dx_load_resource(HMODULE module, HRSRC rsrc, void **data, uint32_t *si
 HRESULT d3dx_load_resource_a(HMODULE module, const char *resource, void **data, uint32_t *size);
 HRESULT d3dx_load_resource_w(HMODULE module, const WCHAR *resource, void **data, uint32_t *size);
 
+<<<<<<< HEAD
+=======
 /* debug helpers */
 const char *debug_d3dx_image_file_format(enum d3dx_image_file_format format);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 #endif /* __WINE_D3DX_HELPERS_H */

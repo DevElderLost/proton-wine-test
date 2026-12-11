@@ -884,6 +884,12 @@ cleanup:
         IDirect3DDevice8_DeletePixelShader(device, dPixelShader);
     /* Textures */
     CHECK_RELEASE(pTexture,             device, --refcount);
+    /* Releasing a texture that has no references left returns 0. */
+    if (pTexture)
+    {
+        CHECK_RELEASE_REFCOUNT(pTexture, 0);
+        CHECK_RELEASE_REFCOUNT(pTexture, 0);
+    }
     CHECK_RELEASE(pCubeTexture,         device, --refcount);
     CHECK_RELEASE(pVolumeTexture,       device, --refcount);
     /* Surfaces */
@@ -2094,11 +2100,7 @@ static void test_reset(void)
 
     hr = IDirect3D8_CreateDevice(d3d8, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL,
             window, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &d3dpp, &device2);
-    if (FAILED(hr))
-    {
-        skip("Failed to create device, hr %#lx.\n", hr);
-        goto cleanup;
-    }
+    ok(hr == S_OK, "Got hr %#lx.\n", hr);
 
     hr = IDirect3DDevice8_TestCooperativeLevel(device2);
     ok(SUCCEEDED(hr), "TestCooperativeLevel failed, hr %#lx.\n", hr);
@@ -2113,14 +2115,11 @@ static void test_reset(void)
 
     hr = IDirect3DDevice8_Reset(device2, &d3dpp);
     ok(SUCCEEDED(hr), "Reset failed, hr %#lx.\n", hr);
-    if (FAILED(hr))
-        goto cleanup;
 
     hr = IDirect3DDevice8_GetDepthStencilSurface(device2, &surface);
     ok(SUCCEEDED(hr), "GetDepthStencilSurface failed, hr %#lx.\n", hr);
     ok(!!surface, "Depth / stencil buffer should not be NULL.\n");
-    if (surface)
-        IDirect3DSurface8_Release(surface);
+    IDirect3DSurface8_Release(surface);
 
 cleanup:
     free(modes);
@@ -2217,6 +2216,13 @@ static void test_shader(void)
         D3DVSD_REG(D3DVSDE_POSITION,  D3DVSDT_FLOAT3),
         D3DVSD_END()
     };
+    /* Reads v4, which dwVertexDecl does not declare. */
+    static const DWORD vs_undeclared_input[] = {0xfffe0101,     /* vs_1_1             */
+        0x00000009, 0xc0010000, 0x90e40004, 0xa0e40000,         /* dp4 oPos.x, v4, c0 */
+        0x00000009, 0xc0020000, 0x90e40000, 0xa0e40001,         /* dp4 oPos.y, v0, c1 */
+        0x00000009, 0xc0040000, 0x90e40000, 0xa0e40002,         /* dp4 oPos.z, v0, c2 */
+        0x00000009, 0xc0080000, 0x90e40000, 0xa0e40003,         /* dp4 oPos.w, v0, c3 */
+        0x0000ffff};                                            /* end                */
     DWORD decl_normal_float2[] =
     {
         D3DVSD_STREAM(0),
@@ -2327,6 +2333,12 @@ static void test_shader(void)
     hr = IDirect3DDevice8_CreateVertexShader(device, decl_normal_float2, simple_vs, &hVertexShader, 0);
     ok(hr == D3D_OK, "Got hr %#lx.\n", hr);
     IDirect3DDevice8_DeleteVertexShader(device, hVertexShader);
+
+    /* Shaders that read input registers the declaration does not supply are
+     * rejected. Pure Pinball ships such a shader and depends on the
+     * failure. */
+    hr = IDirect3DDevice8_CreateVertexShader(device, dwVertexDecl, vs_undeclared_input, &hVertexShader, 0);
+    ok(hr == D3DERR_INVALIDCALL, "Got hr %#lx.\n", hr);
 
     if (caps.PixelShaderVersion >= D3DPS_VERSION(1, 0))
     {
@@ -10029,6 +10041,15 @@ static void test_resource_access(void)
                     break;
 
                 case SURFACE_DS:
+                    if (tests[j].format == FORMAT_ATI2 && broken(1))
+                    {
+                        /* The Nvidia Windows driver crashes when attempting to create a ATI2N
+                         * depth stencil surface.
+                         *
+                         * Interestingly this crash does not happen in the d3d9 version of this
+                         * test. */
+                        continue;
+                    }
                     hr = IDirect3DDevice8_CreateDepthStencilSurface(device,
                             16, 16, format, D3DMULTISAMPLE_NONE, &surface);
                     todo_wine_if(tests[j].format == FORMAT_ATI2)
@@ -10143,7 +10164,7 @@ static void test_resource_access(void)
         {
             if (!skip_ati2n_once)
             {
-                skip("ATI2N texture not supported.\n");
+                skip("ATI2N volume texture not supported.\n");
                 skip_ati2n_once = TRUE;
             }
             continue;

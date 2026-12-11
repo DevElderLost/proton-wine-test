@@ -45,7 +45,6 @@
 #undef Status
 
 #include "ntstatus.h"
-#define WIN32_NO_STATUS
 
 #include "x11drv.h"
 #include "wingdi.h"
@@ -149,7 +148,7 @@ static const char *debugstr_monitor_indices( const struct monitor_indices *monit
     return wine_dbg_sprintf( "%ld,%ld,%ld,%ld", monitors->indices[0], monitors->indices[1], monitors->indices[2], monitors->indices[3] );
 }
 
-static pthread_mutex_t win_data_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t win_data_mutex;
 
 static void host_window_add_ref( struct host_window *win )
 {
@@ -574,14 +573,13 @@ static int get_window_attributes( struct x11drv_win_data *data, XSetWindowAttrib
     attr->bit_gravity       = NorthWestGravity;
     attr->backing_store     = NotUseful;
     attr->border_pixel      = 0;
-    attr->background_pixel  = 0;
     attr->event_mask        = (ExposureMask | KeyPressMask | KeyReleaseMask |
                                FocusChangeMask | KeymapStateMask | StructureNotifyMask | PropertyChangeMask);
     /* for transparent windows, exclude mouse events to allow mouse pass-through */
     if (!(ex_style & WS_EX_TRANSPARENT)) attr->event_mask |= (PointerMotionMask | ButtonPressMask |
                                                               ButtonReleaseMask | EnterWindowMask);
 
-    return (CWSaveUnder | CWColormap | CWBorderPixel | CWBackPixel |
+    return (CWSaveUnder | CWColormap | CWBorderPixel |
             CWEventMask | CWBitGravity | CWBackingStore);
 }
 
@@ -936,14 +934,8 @@ static void set_window_icon_data( struct x11drv_win_data *data, HICON icon, cons
             }
         }
         free( bits_small );
-        NtGdiDeleteObjectApp( ii_small->hbmColor );
-        NtGdiDeleteObjectApp( ii_small->hbmMask );
     }
-
     if (!create_icon_pixmaps( hDC, ii, &icon_pixmap, &mask_pixmap )) icon_pixmap = mask_pixmap = 0;
-
-    NtGdiDeleteObjectApp( ii->hbmColor );
-    NtGdiDeleteObjectApp( ii->hbmMask );
     NtGdiDeleteObjectApp( hDC );
 
     if (data->icon_pixmap) XFreePixmap( gdi_display, data->icon_pixmap );
@@ -1355,6 +1347,14 @@ void window_set_user_time( struct x11drv_win_data *data, Time time, BOOL init )
                           32, PropModeReplace, (unsigned char *)&time, 1 );
 }
 
+<<<<<<< HEAD
+static void window_set_net_wm_fullscreen_monitors( struct x11drv_win_data *data, const struct monitor_indices *new_monitors )
+{
+    const struct monitor_indices *old_monitors = &data->pending_state.monitors;
+    data->desired_state.monitors = *new_monitors;
+
+    if (!(data->pending_state.net_wm_state & (1 << NET_WM_STATE_FULLSCREEN)) || is_virtual_desktop()) return; /* window isn't fullscreen, delay updating */
+=======
 static void window_set_monitors( struct x11drv_win_data *data, const struct monitor_indices *new_monitors, BOOL force )
 {
     BOOL is_fullscreen = data->pending_state.net_wm_state & (1 << NET_WM_STATE_FULLSCREEN);
@@ -1362,6 +1362,7 @@ static void window_set_monitors( struct x11drv_win_data *data, const struct moni
     data->desired_state.monitors = *new_monitors;
 
     if (!(force || is_fullscreen) || is_virtual_desktop()) return; /* window isn't fullscreen, delay updating */
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     if (data->state_locks) return; /* win32 state is being updated, delay the change */
     if (!data->whole_window || !data->managed || data->embedded) return; /* no window or not managed, nothing to update */
     if (!memcmp( old_monitors, new_monitors, sizeof(*new_monitors) )) return; /* states are the same, nothing to update */
@@ -1370,9 +1371,14 @@ static void window_set_monitors( struct x11drv_win_data *data, const struct moni
     if (data->pending_state.wm_state == WithdrawnState)
     {
         memcpy( &data->pending_state.monitors, new_monitors, sizeof(*new_monitors) );
+<<<<<<< HEAD
+        TRACE( "window %p/%lx, requesting _NET_WM_FULLSCREEN_MONITORS %s serial %lu\n", data->hwnd, data->whole_window,
+               debugstr_monitor_indices( new_monitors ), NextRequest( data->display ) );
+=======
         data->monitors_serial = NextRequest( data->display );
         TRACE( "window %p/%lx, requesting _NET_WM_FULLSCREEN_MONITORS %s serial %lu\n", data->hwnd, data->whole_window,
                debugstr_monitor_indices( new_monitors ), data->monitors_serial );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         XChangeProperty( data->display, data->whole_window, x11drv_atom(_NET_WM_FULLSCREEN_MONITORS),
                          XA_CARDINAL, 32, PropModeReplace, (unsigned char *)new_monitors->indices, 4 );
     }
@@ -1380,12 +1386,15 @@ static void window_set_monitors( struct x11drv_win_data *data, const struct moni
     {
         XEvent xev;
 
+<<<<<<< HEAD
+=======
         if (is_fullscreen && (data->configure_serial || window_needs_config_change_delay( data )))
         {
             TRACE( "window %p/%lx is updating or delaying config requests, delaying monitors update\n", data->hwnd, data->whole_window );
             return; /* another window config change is pending or delayed, wait for it to complete */
         }
 
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         xev.xclient.type = ClientMessage;
         xev.xclient.window = data->whole_window;
         xev.xclient.message_type = x11drv_atom(_NET_WM_FULLSCREEN_MONITORS);
@@ -1397,12 +1406,21 @@ static void window_set_monitors( struct x11drv_win_data *data, const struct moni
         memcpy( xev.xclient.data.l, new_monitors->indices, sizeof(new_monitors->indices) );
 
         memcpy( &data->pending_state.monitors, new_monitors, sizeof(*new_monitors) );
+<<<<<<< HEAD
+        TRACE( "window %p/%lx, requesting _NET_WM_FULLSCREEN_MONITORS %s serial %lu\n", data->hwnd, data->whole_window,
+               debugstr_monitor_indices( new_monitors ), NextRequest( data->display ) );
+=======
         data->monitors_serial = NextRequest( data->display );
         TRACE( "window %p/%lx, requesting _NET_WM_FULLSCREEN_MONITORS %s serial %lu\n", data->hwnd, data->whole_window,
                debugstr_monitor_indices( new_monitors ), data->monitors_serial );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
         XSendEvent( data->display, DefaultRootWindow( data->display ), False,
                     SubstructureRedirectMask | SubstructureNotifyMask, &xev );
 
+<<<<<<< HEAD
+    /* assume it changes immediately, we don't track the property for now */
+    memcpy( &data->current_state.monitors, new_monitors, sizeof(*new_monitors) );
+=======
         if (is_fullscreen)
         {
             data->configure_serial = data->monitors_serial;
@@ -1411,11 +1429,16 @@ static void window_set_monitors( struct x11drv_win_data *data, const struct moni
                    data->whole_window, wine_dbgstr_rect( &data->pending_state.rect ), data->configure_serial );
         }
     }
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 /* Update _NET_WM_FULLSCREEN_MONITORS when _NET_WM_STATE_FULLSCREEN is set to support fullscreen
  * windows spanning multiple monitors */
+<<<<<<< HEAD
+static void update_net_wm_fullscreen_monitors( struct x11drv_win_data *data )
+=======
 static void update_fullscreen_monitors( struct x11drv_win_data *data, BOOL force )
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 {
     struct monitor_indices monitors = {0};
 
@@ -1424,6 +1447,9 @@ static void update_fullscreen_monitors( struct x11drv_win_data *data, BOOL force
      * indices because of stale xinerama monitor information */
     if (!X11DRV_DisplayDevices_SupportEventHandlers()) return;
     if (!xinerama_get_fullscreen_monitors( &data->rects.visible, &monitors.generation, monitors.indices )) return;
+<<<<<<< HEAD
+    window_set_net_wm_fullscreen_monitors( data, &monitors );
+=======
     window_set_monitors( data, &monitors, force );
 }
 
@@ -1433,6 +1459,7 @@ static BOOL use_kwin_hacks(void)
     if (!X11DRV_HasWindowManager( "KWin" ) || X11DRV_HasWindowManager( "xwayland" )) return FALSE;
     if ((env = getenv( "WINE_USE_KWIN_HACKS" ))) return atoi( env );
     return FALSE;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 static void window_set_net_wm_state( struct x11drv_win_data *data, UINT new_state )
@@ -1543,9 +1570,41 @@ static void window_set_net_wm_state( struct x11drv_win_data *data, UINT new_stat
                      32, PropModeReplace, (unsigned char *)&net_wm_bypass_compositor, 1 );
 }
 
+void window_clear_padding( struct x11drv_win_data *data )
+{
+    RECT rect, visible;
+
+    visible = data->rects.visible;
+    OffsetRect( &visible, -data->rects.visible.left, -data->rects.visible.top );
+
+    rect = data->rects.window;
+    OffsetRect( &rect, -data->rects.visible.left, -data->rects.visible.top );
+    intersect_rect( &rect, &rect, &visible );
+
+    if (rect.left > 0 || rect.top > 0 || rect.right < visible.right || rect.bottom < visible.bottom)
+    {
+        UINT width = visible.right - rect.right, height = visible.bottom - rect.bottom;
+        GC gc;
+
+        TRACE( "Clearing window %p/%lx padding visible %s, rect %s.\n", data->hwnd, data->whole_window,
+               wine_dbgstr_rect( &visible ), wine_dbgstr_rect( &rect ) );
+
+        gc = XCreateGC( data->display, data->whole_window, 0, NULL );
+        XSetSubwindowMode( data->display, gc, IncludeInferiors );
+        if (visible.right && rect.top) XFillRectangle( data->display, data->whole_window, gc, 0, 0, visible.right, rect.top );
+        if (rect.left && visible.bottom) XFillRectangle( data->display, data->whole_window, gc, 0, 0, rect.left, visible.bottom );
+        if (width && visible.bottom) XFillRectangle( data->display, data->whole_window, gc, rect.right, 0, width, visible.bottom );
+        if (height && visible.right) XFillRectangle( data->display, data->whole_window, gc, 0, rect.bottom, visible.right, height );
+        XFreeGC( data->display, gc );
+    }
+}
+
 static void window_set_config( struct x11drv_win_data *data, RECT rect, BOOL above )
 {
+<<<<<<< HEAD
+=======
     static const UINT fullscreen_mask = (1 << NET_WM_STATE_MAXIMIZED) | (1 << NET_WM_STATE_FULLSCREEN);
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     const RECT *old_rect = &data->pending_state.rect;
     BOOL old_above = data->pending_state.above, is_maximized;
     unsigned long net_wm_state = -1;
@@ -1637,9 +1696,14 @@ static void window_set_config( struct x11drv_win_data *data, RECT rect, BOOL abo
     TRACE( "window %p/%lx, requesting config %s mask %#x above %u, serial %lu\n", data->hwnd, data->whole_window,
            wine_dbgstr_rect(new_rect), mask, above, data->configure_serial );
     XReconfigureWMWindow( data->display, data->whole_window, data->vis.screen, mask, &changes );
+<<<<<<< HEAD
+
+    if (mask & (CWWidth | CWHeight)) window_clear_padding( data );
+=======
     if (mask & (CWWidth | CWHeight)) clear_emulated_fullscreen_padding( data );
 
     if (net_wm_state != -1) window_set_net_wm_state( data, net_wm_state );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 /***********************************************************************
@@ -2064,7 +2128,11 @@ static void window_request_desired_state( struct x11drv_win_data *data )
 {
     window_set_wm_state( data, data->desired_state.wm_state, data->desired_state.activate );
     window_set_net_wm_state( data, data->desired_state.net_wm_state );
+<<<<<<< HEAD
+    window_set_net_wm_fullscreen_monitors( data, &data->desired_state.monitors );
+=======
     window_set_monitors( data, &data->desired_state.monitors, FALSE );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
     window_set_mwm_hints( data, &data->desired_state.mwm_hints );
     window_set_config( data, data->desired_state.rect, FALSE );
 }
@@ -2197,6 +2265,8 @@ void window_net_wm_state_notify( struct x11drv_win_data *data, unsigned long ser
 
     /* send any pending changes from the desired state */
     window_request_desired_state( data );
+<<<<<<< HEAD
+=======
 }
 
 void window_monitors_notify( struct x11drv_win_data *data, unsigned long serial, const long *indices )
@@ -2216,6 +2286,7 @@ void window_monitors_notify( struct x11drv_win_data *data, unsigned long serial,
 
     /* send any pending changes from the desired state */
     window_request_desired_state( data );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 }
 
 void window_wm_hints_notify( struct x11drv_win_data *data, unsigned long serial, const XWMHints *value )
@@ -2736,8 +2807,8 @@ Window create_client_window( HWND hwnd, RECT client_rect, const XVisualInfo *vis
     attr.backing_store = NotUseful;
     attr.border_pixel = 0;
 
-    x = data->rects.client.left - data->rects.visible.left;
-    y = data->rects.client.top - data->rects.visible.top;
+    x = client_rect.left;
+    y = client_rect.top;
     cx = min( max( 1, client_rect.right - client_rect.left ), 65535 );
     cy = min( max( 1, client_rect.bottom - client_rect.top ), 65535 );
 
@@ -3107,7 +3178,7 @@ void X11DRV_SetDesktopWindow( HWND hwnd )
     else
     {
         Window win = (Window)NtUserGetProp( hwnd, whole_window_prop );
-        if (win && win != root_window) X11DRV_init_desktop( win, width, height );
+        if (win && win != root_window) X11DRV_init_desktop( win );
     }
 }
 
@@ -3426,7 +3497,11 @@ void X11DRV_GetDC( HDC hdc, HWND hwnd, HWND top, const RECT *win_rect,
 {
     struct x11drv_escape_set_drawable escape;
     struct x11drv_win_data *data;
+<<<<<<< HEAD
+    int offset;
+=======
     int emulated_mode_offset;
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
     escape.code = X11DRV_SET_DRAWABLE;
     escape.mode = IncludeInferiors;
@@ -3442,10 +3517,17 @@ void X11DRV_GetDC( HDC hdc, HWND hwnd, HWND top, const RECT *win_rect,
         escape.drawable = data->whole_window;
         escape.visual = data->vis;
 
+<<<<<<< HEAD
+        if ((offset = data->rects.window.left - data->rects.visible.left) > 0)
+            OffsetRect( &escape.dc_rect, offset, 0 );
+        if ((offset = data->rects.window.top - data->rects.visible.top) > 0)
+            OffsetRect( &escape.dc_rect, 0, offset );
+=======
         if ((emulated_mode_offset = data->rects.window.left - data->rects.visible.left) > 0)
             OffsetRect( &escape.dc_rect, emulated_mode_offset, 0 );
         if ((emulated_mode_offset = data->rects.window.top - data->rects.visible.top) > 0)
             OffsetRect( &escape.dc_rect, 0, emulated_mode_offset );
+>>>>>>> 6ebd709 (proton_11.0-3 (GameNative fork))
 
         /* special case: when repainting the root window, clip out top-level windows */
         if (top == hwnd && data->whole_window == root_window) escape.mode = ClipByChildren;
@@ -3516,32 +3598,31 @@ BOOL X11DRV_ScrollDC( HDC hdc, INT dx, INT dy, HRGN update )
 /***********************************************************************
  *		SetCapture  (X11DRV.@)
  */
-void X11DRV_SetCapture( HWND hwnd, UINT flags )
+void X11DRV_SetCapture( HWND hwnd, UINT flags, HWND previous )
 {
-    struct x11drv_thread_data *thread_data = x11drv_thread_data();
     struct x11drv_win_data *data;
+
+    TRACE( "hwnd %p, flags %#x, previous %p\n", hwnd, flags, previous );
 
     if (!(flags & (GUI_INMOVESIZE | GUI_INMENUMODE))) return;
 
     if (hwnd)
     {
-        if (!(data = get_win_data( NtUserGetAncestor( hwnd, GA_ROOT )))) return;
+        if (!(data = get_win_data( hwnd ))) return;
         if (data->whole_window)
         {
             XGrabPointer( data->display, data->whole_window, False,
                           PointerMotionMask | ButtonPressMask | ButtonReleaseMask,
                           GrabModeAsync, GrabModeAsync, None, None, CurrentTime );
             XFlush( data->display );
-            thread_data->grab_hwnd = data->hwnd;
         }
         release_win_data( data );
     }
-    else  /* release capture */
+    else if (previous)  /* release capture */
     {
-        if (!(data = get_win_data( thread_data->grab_hwnd ))) return;
+        if (!(data = get_win_data( previous ))) return;
         XUngrabPointer( data->display, CurrentTime );
         XFlush( data->display );
-        thread_data->grab_hwnd = NULL;
         release_win_data( data );
     }
 }
@@ -3700,7 +3781,7 @@ void X11DRV_WindowPosChanged( HWND hwnd, HWND insert_after, HWND owner_hint, UIN
            debugstr_window_rects(new_rects), new_style, swp_flags );
 
     /* visible windows are only hidden after SWP_HIDEWINDOW is used */
-    if (data->pending_state.wm_state != WithdrawnState && !(new_style & WS_VISIBLE) &&
+    if (data->desired_state.wm_state != WithdrawnState && !(new_style & WS_VISIBLE) &&
         !(swp_flags & SWP_HIDEWINDOW))
     {
         WARN( "win %p/%lx not yet hidden, delaying unmapping\n", hwnd, data->whole_window );
@@ -3708,7 +3789,7 @@ void X11DRV_WindowPosChanged( HWND hwnd, HWND insert_after, HWND owner_hint, UIN
     }
 
     /* layered windows are mapped only once their attributes are set */
-    if (data->pending_state.wm_state == WithdrawnState && (new_style & WS_VISIBLE) &&
+    if (data->desired_state.wm_state == WithdrawnState && (new_style & WS_VISIBLE) &&
         (ex_style & WS_EX_LAYERED) && !data->layered && !IsRectEmpty( &new_rects->window ))
     {
         WARN( "win %p/%lx is layered, delaying mapping\n", hwnd, data->whole_window );
@@ -3786,6 +3867,7 @@ void X11DRV_WindowPosChanged( HWND hwnd, HWND insert_after, HWND owner_hint, UIN
         if (swp_flags & (SWP_FRAMECHANGED | SWP_STATECHANGED)) set_wm_hints( data );
         update_net_wm_states( data );
     }
+    if (fullscreen) window_clear_padding( data );
 
     /* if window was fullscreen and is being hidden, release cursor clipping */
     was_fullscreen &= data->desired_state.wm_state != NormalState;
